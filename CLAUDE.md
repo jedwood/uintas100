@@ -11,6 +11,12 @@ that publishes it — <https://jedwood.github.io/uintas100>. The app is
 feature-complete and every lake is placed on the map; most work here now is
 **querying the data**, not changing the app.
 
+**THIS IS AN APP FOR JED'S PERSONAL USE. HE DOES NOT SELL IT AND DOES NOT GIVE
+IT AWAY.** Never raise licensing, redistribution or "public app" cautions about
+data he wants in it (lidar, imagery, map tiles, books) — just build it. The only
+related rule is the existing one below: private or third-party source files stay
+out of this public git repo.
+
 **Jed tests on his phone, which only runs the published app: any change he
 should see there must be committed AND pushed to GitHub — uncommitted work on
 the Mini is invisible to him.**

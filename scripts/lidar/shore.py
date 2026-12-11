@@ -1,0 +1,87 @@
+# /// script
+# dependencies = ["numpy", "scipy", "pillow", "pyproj"]
+# ///
+"""Shore-access metric: how much of a lake's shoreline is walkable, from the 1 m lidar DEM.
+
+    uv run scripts/lidar/shore.py G-15 A-29     # JSON records for these lakes, from UGRC tiles
+    uv run scripts/lidar/shore.py --usgs G-15   # same from the USGS 1 m ImageServer (north/west slopes only)
+
+Lakes are hydro-flattened in the DEM, so the lake = the flat patch at/near the lake pin; each
+shoreline pixel is scored by the 75th-pct slope of the 15 m of land behind it.
+"""
+import json, sys
+import numpy as np
+from scipy import ndimage
+import fetch, ugrc
+from render import slope_deg, water_mask
+
+# shortcut: thresholds are guesses (docs/lidar-plan.md), tune once Jed has checked them against shores he knows
+CLASSES = [("walkable", 0, 20), ("scrambly", 20, 35), ("steep", 35, 90)]
+
+
+def lake_mask(z, px, r, c):
+    """The flat component at/near pixel (r, c); pins aren't always inside the water. None if no water within 80 m."""
+    water, lab = water_mask(z, px)
+    lab = lab * water
+    rad = int(80 / px)
+    win = lab[max(r - rad, 0):r + rad, max(c - rad, 0):c + rad]
+    ids, counts = np.unique(win[win > 0], return_counts=True)
+    if not len(ids): return None
+    return lab == (lab[r, c] if lab[r, c] > 0 else ids[np.argmax(counts)])
+
+
+def shore_profile(z, px, lake, band=15):
+    """Per shoreline pixel: 75th-pct slope of the land within `band` m. Returns (edge rows, cols, slope)."""
+    s = slope_deg(z, px)
+    edge = lake & ~ndimage.binary_erosion(lake)
+    dist, (ir, ic) = ndimage.distance_transform_edt(~edge, return_indices=True)
+    land = (~lake) & (dist * px > 2) & (dist * px <= band)
+    owner = ir[land] * z.shape[1] + ic[land]
+    er, ec = np.nonzero(edge)
+    eid = er * z.shape[1] + ec
+    order = np.argsort(owner); owner, vals = owner[order], s[land][order]
+    starts = np.searchsorted(owner, eid); ends = np.searchsorted(owner, eid, side="right")
+    p75 = np.array([np.percentile(vals[a:b], 75) if b > a else np.nan for a, b in zip(starts, ends)])
+    return er, ec, p75
+
+
+def shore_stats(p75):
+    v = p75[~np.isnan(p75)]
+    return {name: round(100 * float(np.mean((v >= lo) & (v < hi))), 1) for name, lo, hi in CLASSES} | \
+           {"median_slope": round(float(np.median(v)), 1)}
+
+
+def measure(lat, lng, acres_db, usgs=False):
+    """Score the shore of the lake at a pin, on a 1 m grid. None if there's no lidar or no flat water there."""
+    ex, ny = fetch.to_utm.transform(lng, lat)
+    half = min(900, max(350, 250 + 2 * ((acres_db or 1) * 4047) ** .5))  # scales with the lake; >~1.8 km windows 504
+    bbox = (round(ex - half), round(ny - half), round(ex + half), round(ny + half))
+    if usgs:
+        z, source = fetch.dem(bbox), "USGS 3DEP 1m"
+    else:
+        source = ugrc.project_at(ex, ny)
+        if not source: return None
+        z, px = ugrc.dem(bbox, source)
+        if px == 0.5:  # score every lake at 1 m so slopes (and the thresholds) mean the same thing everywhere
+            z = z[:z.shape[0] // 2 * 2, :z.shape[1] // 2 * 2].reshape(z.shape[0] // 2, 2, z.shape[1] // 2, 2).mean((1, 3))
+        assert px in (0.5, 1.0), px
+    lake = lake_mask(z, 1.0, z.shape[0] // 2, z.shape[1] // 2)
+    if lake is None: return None
+    acres = float(lake.sum()) / 4047
+    return {"source": source, "acres_db": acres_db, "acres_lidar": round(acres, 1), "elev_ft": round(float(np.median(z[lake])) * 3.28084),
+            **shore_stats(shore_profile(z, 1.0, lake)[2]),
+            # reservoirs drawn down at flight time, or a pin that found the wrong pond
+            "area_check": "ok" if 0.5 < acres / max(acres_db or 0, .1) < 2 else "mismatch"}
+
+
+if __name__ == "__main__":
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import lakes as lake_search  # scripts/lakes.py
+    conn, usgs = lake_search.connect(), "--usgs" in sys.argv
+    out = {}
+    for d in sys.argv[1:]:
+        if d.startswith("--"): continue
+        lat, lng, acres = conn.execute("SELECT lat, lng, size_acres FROM lake_search WHERE designation = ?", (d,)).fetchone()
+        out[d] = measure(lat, lng, float(acres or 0), usgs)
+    print(json.dumps(out, indent=1))

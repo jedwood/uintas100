@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uinta lidar prototypes</title>
+<meta name="claude:search" content="Prototype page showing public lidar terrain for mountain lakes. Drag a slider between satellite imagery and a bare-earth lidar render, compare lakes by how steep their shoreline is, and pan a large terrain map with an adjustable lidar overlay. Dark topographic-map styling with height-tinted hillshades.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@500;700&family=Archivo:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* VOICE: field notebook from a survey crew; plain, exact, a little proud of the pictures.
+   IDEA: a USGS quad sheet at night: granite, slate water, the lidar render is the hero.
+   PICTURE: the before/after slider fills the first screen.
+   COLOUR and TYPE: slate night ground, granite ink, quartzite red accent; Archivo Narrow titles like quad lettering + Archivo body.
+   LAYOUT: one wide column; slider with stats beside it on desktop, stacked on phones; table; map; notes. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f3ef,#0f1922);--panel:light-dark(#e8e6df,#172532);--ink:light-dark(#18232c,#e9e6df);--mute:light-dark(#5b6670,#93a0ab);--line:light-dark(#cfccc2,#2a3a48);--red:light-dark(#b4442f,#e2735a);--ok:#58d68d;--mid:#f4c842;--bad:#eb5757}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Archivo Narrow",Archivo,sans-serif;line-height:1.05;text-wrap:balance;margin:0 0 .4em}
+h1{font-size:clamp(32px,5vw,50px)}h2{font-size:30px;margin-top:.2em}h3{font-size:20px}
+p{max-width:68ch}.mute{color:var(--mute)}.small{font-size:13px}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px);max-width:1240px;margin:0 auto}
+.lede{font-size:17px}.lede b{color:var(--red)}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+button,.tabs button{font:600 15px Archivo,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.hero{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:28px;align-items:start}
+@media(max-width:820px){.hero{grid-template-columns:minmax(0,1fr)}}
+.cmp{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:#000;touch-action:pan-y;user-select:none}
+.cmp img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.cmp .top{clip-path:inset(0 0 0 var(--x,50%))}
+.cmp .bar{position:absolute;top:0;bottom:0;left:var(--x,50%);width:3px;margin-left:-1.5px;background:#fff;box-shadow:0 0 8px #0008;pointer-events:none}
+.cmp .knob{position:absolute;top:50%;left:var(--x,50%);width:44px;height:44px;margin:-22px;border-radius:50%;background:#fff;color:#111;display:grid;place-items:center;font:700 16px Archivo;box-shadow:0 2px 10px #0009;pointer-events:none}
+.cmp .lbl{position:absolute;top:10px;padding:2px 8px;border-radius:4px;background:#000a;color:#fff;font-size:13px}
+.cmp input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0}
+.stat{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:10px 0 18px}.stat dt{color:var(--mute)}.stat dd{margin:0;font-weight:600;text-align:right;white-space:nowrap}
+.meter{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--line)}.meter i{display:block;height:100%}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;margin-top:8px}.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:var(--c)}
+table{border-collapse:collapse;width:100%;font-size:15px}th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
+th{font:600 13px Archivo;color:var(--mute);cursor:pointer;white-space:nowrap}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.hl td{background:color-mix(in srgb,var(--red) 12%,transparent)}
+.scroll{overflow-x:auto}
+#map{height:min(78vh,720px);border-radius:10px;background:#000}
+.leaflet-container{font:13px Archivo,sans-serif}.mult{mix-blend-mode:multiply}
+.row{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+input[type=range]{accent-color:var(--red);min-height:44px;width:min(320px,100%)}
+.cov{position:relative;aspect-ratio:2.2;background:var(--panel);border-radius:10px}.cov svg{position:absolute;inset:0;width:100%;height:100%}
+details{border-top:1px solid var(--line);padding-top:14px}summary{cursor:pointer;font-weight:600;min-height:44px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<section class="band">
+  <h1>What the trees hide: lidar for uintas100</h1>
+  <p class="lede">Three prototypes built from the USGS 1&nbsp;m lidar terrain model. <b>Lidar covers 342 of the 738 lakes</b>: the north slope plus the Provo, Weber and Ashley drainages. The south slope (Naturalist Basin, Grandaddy, Rock Creek, Lake Fork, Yellowstone, Uinta, White Rocks) has none published yet.</p>
+
+  <h2>1 · Satellite vs bare earth</h2>
+  <div class="tabs" id="lakeTabs" role="group" aria-label="Lake"></div>
+  <div class="hero">
+    <div>
+      <div class="cmp" id="cmp" style="--x:50%">
+        <img id="imgSat" alt="Satellite image of the lake basin">
+        <img id="imgLid" class="top" alt="Lidar bare-earth render of the same basin">
+        <span class="lbl" style="left:10px">Satellite</span><span class="lbl" id="lidLbl" style="right:10px">Lidar bare earth</span>
+        <div class="bar"></div><div class="knob" aria-hidden="true">⇆</div>
+        <input type="range" id="cmpRange" min="0" max="100" value="50" aria-label="Reveal: satellite to lidar">
+      </div>
+      <div class="tabs" role="group" aria-label="Lidar layer">
+        <button id="btnPlain" aria-pressed="true">Terrain</button><button id="btnShore" aria-pressed="false">Shoreline slope ring</button>
+      </div>
+    </div>
+    <div id="lakeStats"></div>
+  </div>
+</section>
+
+<section class="band">
+  <h2>2 · Shore access, measured</h2>
+  <p>Lidar DEMs flatten water, so each lake's outline is the flat patch at its pin. For every metre of shoreline the script takes the steepness of the 15&nbsp;m of ground behind it, then sorts the shore into walkable (&lt;20°), scrambly (20–35°) and steep (&gt;35°). This is what a searchable <code>shore_walkable_pct</code> column would hold.</p>
+  <div class="legend"><span style="--c:var(--ok)">walkable</span><span style="--c:var(--mid)">scrambly</span><span style="--c:var(--bad)">steep</span></div>
+  <div class="scroll" style="margin-top:12px"><table class="stack" id="tbl"><thead><tr>
+    <th data-k="name">Lake</th><th data-k="area">Area</th><th data-k="walkable" class="n">Walkable</th><th>Shore mix</th><th data-k="median_slope" class="n">Median slope</th><th data-k="elev_ft" class="n">Elev (ft)</th><th data-k="acres_lidar" class="n">Acres lidar / DB</th>
+  </tr></thead><tbody></tbody></table></div>
+  <p class="small mute">Rows marked “check” are lakes where the lidar flat patch and the database acreage disagree by more than 2×: usually a pin that landed on a neighbouring pond or a lake mostly dried up in the flight year.</p>
+</section>
+
+<section class="band">
+  <h2>3 · Lidar map layer</h2>
+  <p>The topo's 40&nbsp;ft contours smooth over the ledge bands, benches, boulder fields and gullies that decide where you can actually walk. Slide the lidar up over the topo to see them.</p>
+  <div class="tabs" id="areaTabs" role="group" aria-label="Area"></div>
+  <div class="tabs" id="baseTabs" role="group" aria-label="Base map"><button data-b="topo" aria-pressed="true">Topo + lidar</button><button data-b="sat" aria-pressed="false">Satellite + lidar</button></div>
+  <div class="row"><label for="op">Lidar overlay</label><input type="range" id="op" min="0" max="100" value="75"><span id="opv" class="mute small">75%</span></div>
+  <div id="map" role="application" aria-label="Pannable terrain map"></div>
+  <p class="small mute">Dots are lakes, coloured by walkable shore. Click a featured lake to jump to its slider. Lidar is 1&nbsp;m per pixel, served as map tiles; zoom in to see it. Topo and satellite bases are 2–3&nbsp;m.</p>
+</section>
+
+<section class="band">
+  <h2>Where the lidar is</h2>
+  <div class="cov"><svg id="cov" role="img" aria-label="All Uinta lakes, coloured by lidar coverage"></svg></div>
+  <div class="legend"><span style="--c:var(--red)">lidar published</span><span style="--c:var(--mute)">none yet</span></div>
+  <details style="margin-top:22px"><summary>Sources and method</summary>
+    <p class="small">Terrain: USGS 3DEP 1&nbsp;m DEM from the National Map elevation service (FEMA/USFS Flaming Gorge 2020 collection, quality level 2). Coverage: USGS 3DEP lidar footprint index, tested against every lake pin. Imagery: Esri World Imagery (Esri, Maxar, Earthstar Geographics). Topo: USGS The National Map. Shading is lit from the northwest, the cartographic convention; light from the south makes relief read inside out. Lake data: uintas100. Hillshade is multidirectional, tinted by elevation; water is drawn where the DEM is flat.</p>
+  </details>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const AREA={trial:'Trial Lake area',redcastle:'Red Castle basin'};
+const col=p=>p>=80?'#58d68d':p>=50?'#f4c842':'#eb5757';
+const meter=r=>`<div class="meter" title="${r.walkable}% walkable"><i style="width:${r.walkable}%;background:var(--ok)"></i><i style="width:${r.scrambly}%;background:var(--mid)"></i><i style="width:${r.steep}%;background:var(--bad)"></i></div>`;
+let D,cur,curArea,base='topo',shore=false,sortK='walkable',sortDir=-1,map,layers={};
+
+// 1 · slider
+const cmp=$('#cmp'),rng=$('#cmpRange');
+rng.addEventListener('input',()=>cmp.style.setProperty('--x',rng.value+'%'));
+function showLake(d){
+  cur=D.lakes.find(l=>l.designation===d);
+  $('#imgSat').src=d+'-sat.jpg';$('#imgLid').src=d+(shore?'-shore':'-lidar')+'.jpg';
+  $('#lidLbl').textContent=shore?'Shoreline slope':'Lidar bare earth';
+  for(const b of document.querySelectorAll('#lakeTabs button'))b.setAttribute('aria-pressed',b.dataset.d===d);
+  const r=cur;
+  $('#lakeStats').innerHTML=`<h3>${esc(r.name)} <span class="mute">${esc(r.designation)}</span></h3>
+   <p class="mute small">${esc(r.drainage)} · ${esc(AREA[r.area])}</p>
+   <dl class="stat"><dt>Walkable shore</dt><dd>${r.walkable}%</dd><dt>Scrambly</dt><dd>${r.scrambly}%</dd><dt>Steep</dt><dd>${r.steep}%</dd>
+   <dt>Median shore slope</dt><dd>${r.median_slope}°</dd><dt>Surface elevation</dt><dd>${r.elev_ft.toLocaleString()} ft</dd>
+   <dt>Area (lidar / DB)</dt><dd>${r.acres_lidar} / ${r.acres_db} ac</dd><dt>Frame</dt><dd>${(r.size/1000).toFixed(1)} km square</dd></dl>
+   ${meter(r)}<p class="small mute" style="margin-top:14px">Drag across the picture. The lidar side drops trees and shows boulder fields, moraines, old channels and cliff bands. Switch to the slope ring to see the shoreline rated.</p>`;
+}
+for(const [id,on] of [['#btnPlain',false],['#btnShore',true]])$(id).addEventListener('click',()=>{shore=on;$('#btnPlain').setAttribute('aria-pressed',!on);$('#btnShore').setAttribute('aria-pressed',on);showLake(cur.designation)});
+
+// 2 · table
+function table(){
+  const rows=[...D.lakes].sort((a,b)=>{const x=a[sortK],y=b[sortK];return (typeof x==='string'?x.localeCompare(y):x-y)*sortDir});
+  $('#tbl tbody').innerHTML=rows.map(r=>`<tr class="${r.featured?'hl':''}"><td>${esc(r.name)} <span class="mute small">${esc(r.designation)}</span></td><td>${esc(AREA[r.area])}</td>
+   <td class="n">${r.walkable}%</td><td style="min-width:120px">${meter(r)}</td><td class="n">${r.median_slope}°</td><td class="n">${r.elev_ft.toLocaleString()}</td>
+   <td class="n">${r.acres_lidar} / ${r.acres_db}${r.area_check==='ok'?'':' <span style="color:var(--red)">check</span>'}</td></tr>`).join('');
+}
+for(const th of document.querySelectorAll('th[data-k]'))th.addEventListener('click',()=>{const k=th.dataset.k;sortDir=k===sortK?-sortDir:(k==='name'||k==='area'?1:-1);sortK=k;table()});
+
+// 3 · map
+function showArea(a){
+  for(const b of document.querySelectorAll('#areaTabs button'))b.setAttribute('aria-pressed',b.dataset.a===a);
+  if(map)map.remove();
+  const A=D.areas[a],bounds=[[-A.h*A.px,0],[0,A.w*A.px]];  // map units = metres
+  map=L.map('map',{crs:L.CRS.Simple,minZoom:-5,maxZoom:2,zoomSnap:1,  /* whole zooms: fractional ones leave 1px seams between tiles */attributionControl:true,maxBounds:bounds,maxBoundsViscosity:.8});
+  curArea=a;layers={bounds};setBase(base);  // old layers died with the old map
+  for(const r of D.lakes.filter(l=>l.area===a))
+    L.circleMarker([-r.y*A.px,r.x*A.px],{radius:7,color:'#fff',weight:2,fillColor:col(r.walkable),fillOpacity:1})
+     .bindTooltip(`${esc(r.name)} (${esc(r.designation)}) · ${r.walkable}% walkable`).addTo(map)
+     .on('click',()=>{if(r.featured){showLake(r.designation);$('#cmp').scrollIntoView({behavior:'smooth'})}});
+  map.setView(L.latLngBounds(bounds).getCenter(),map.getBoundsZoom(bounds,true));  // fill the box rather than letterbox
+}
+// 1 m tiles live in 2048 px JPEG sheets (4x4 tiles each); each tile is cut from its sheet onto a canvas
+let IDX;const sheets={};
+const sheet=f=>sheets[f]??=new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(Error('sheet '+f));i.src='sheets/'+f});
+const SheetLayer=L.GridLayer.extend({createTile(c,done){
+  const cv=document.createElement('canvas');cv.width=cv.height=512;
+  const k=this.options.area+'-'+this.options.layer;
+  (IDX??=fetch('sheets/index.json').then(r=>r.json())).then(idx=>{
+    const d=idx[k][c.z];if(!d||c.x<0||c.y<0||c.x>=d[0]||c.y>=d[1])return done(null,cv);
+    return sheet(`${k}-${c.z}-${c.x>>2}-${c.y>>2}.jpg`).then(im=>{cv.getContext('2d').drawImage(im,(c.x&3)*512,(c.y&3)*512,512,512,0,0,512,512);done(null,cv)});
+  }).catch(err=>done(err,cv));
+  return cv;
+}});
+function setBase(b){
+  base=b;for(const x of document.querySelectorAll('#baseTabs button'))x.setAttribute('aria-pressed',x.dataset.b===b);
+  if(!map)return;layers.base&&layers.base.remove();layers.lid&&layers.lid.remove();
+  const topo=b==='topo';
+  layers.base=L.imageOverlay(curArea+(topo?'-topo.jpg':'-sat.jpg'),layers.bounds,{pane:'tilePane',zIndex:0,attribution:topo?'Topo USGS The National Map · Terrain USGS 3DEP':'Imagery Esri, Maxar, Earthstar · Terrain USGS 3DEP'}).addTo(map);
+  // topo: gray lidar shade multiplied in, so contours and labels stay readable
+  // 1 m lidar as a tile pyramid (native zoom 0 = 1 px per metre); base sits in the same pane so multiply blends with it
+  layers.lid=new SheetLayer({area:curArea,layer:topo?'shade':'lidar',tileSize:512,minNativeZoom:-4,maxNativeZoom:0,minZoom:-5,maxZoom:2,noWrap:true,bounds:layers.bounds,zIndex:5,opacity:$('#op').value/100,className:topo?'mult':''}).addTo(map);
+}
+for(const x of document.querySelectorAll('#baseTabs button'))x.addEventListener('click',()=>setBase(x.dataset.b));
+$('#op').addEventListener('input',e=>{$('#opv').textContent=e.target.value+'%';layers.lid&&layers.lid.setOpacity(e.target.value/100)});
+
+// coverage
+function coverage(P){
+  const s=$('#cov'),draw=()=>{const W=s.clientWidth,H=s.clientHeight,xs=P.map(p=>p[0]),ys=P.map(p=>p[1]);
+    const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),k=Math.min((W-24)/((x1-x0)*0.76),(H-24)/(y1-y0));
+    const ox=(W-(x1-x0)*0.76*k)/2,oy=(H-(y1-y0)*k)/2;
+    s.innerHTML=P.sort((a,b)=>a[2]-b[2]).map(p=>`<circle cx="${(ox+(p[0]-x0)*0.76*k).toFixed(1)}" cy="${(oy+(y1-p[1])*k).toFixed(1)}" r="${W<520?2:3}" fill="${p[2]?'var(--red)':'var(--mute)'}" opacity="${p[2]?.95:.55}"/>`).join('')};
+  const ro=new ResizeObserver(draw);ro.observe(s);
+}
+
+Promise.all([fetch('data.json').then(r=>r.json()),fetch('coverage.json').then(r=>r.json())]).then(([d,cov])=>{
+  D=d;D.lakes=D.lakes.filter(l=>l.acres_lidar>=1||l.featured);  // sub-acre flats are puddles, not lakes
+  const feat=D.lakes.filter(l=>l.featured);
+  $('#lakeTabs').innerHTML=feat.map(l=>`<button data-d="${esc(l.designation)}">${esc(l.name)}</button>`).join('');
+  for(const b of document.querySelectorAll('#lakeTabs button'))b.addEventListener('click',()=>showLake(b.dataset.d));
+  $('#areaTabs').innerHTML=Object.keys(D.areas).map(a=>`<button data-a="${a}">${esc(AREA[a])}</button>`).join('');
+  for(const b of document.querySelectorAll('#areaTabs button'))b.addEventListener('click',()=>showArea(b.dataset.a));
+  showLake(feat[0].designation);table();showArea(Object.keys(D.areas)[0]);coverage(cov);
+}).catch(e=>{$('#lakeStats').textContent='Could not load data: '+e.message});
+}
+</script>
+</body>
+</html>
