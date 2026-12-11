@@ -1,9 +1,10 @@
 # /// script
 # dependencies = ["numpy", "scipy", "pillow", "pyproj", "rasterio"]
 # ///
-"""Render the lidar shade layer as web-mercator map tiles (docs/lidar-plan.md, Phase 4).
+"""Render the lidar layers as web-mercator map tiles (docs/lidar-plan.md, Phase 4).
 
     uv run scripts/lidar/tiles.py                 # render every block whose DEM tiles are downloaded, then the pyramid
+    uv run scripts/lidar/tiles.py --layer slope   # the slope-angle layer instead of the grey shade
     uv run scripts/lidar/tiles.py --near G-15 3   # only blocks within 3 km of a lake (quick look)
     uv run scripts/lidar/tiles.py --pyramid-only
 
@@ -13,6 +14,10 @@ rendered straight from the 0.5 m DEM mosaic - 1 m areas are upsampled so every a
 zooms - and z17..z11 are averaged down from it. Work unit = one z14 tile ("block", ~1.85 km):
 its mosaic is shaded once, so there are no seams between the 256 map tiles cut from it. Reads
 cached DEM tiles only; a block with a tile still to download is skipped and picked up next run.
+
+The slope layer (tiles/slope/, colour JPEG) bands the slope angle of the 1 m grid - the same grid
+the shore metric uses - from z17 down. Gentler than 20 degrees is white, so multiplied over a map
+only the steep ground is tinted, whichever way it faces (the shade layer hides sunlit cliffs).
 """
 import math, os, sys
 from multiprocessing import Pool
@@ -23,8 +28,25 @@ from pyproj import Transformer
 from scipy import ndimage
 import fetch, render, ugrc
 
-OUT = fetch.LIDAR / "tiles" / "shade"
-BLOCK_Z, MAX_Z, MIN_Z, T = 14, 18, 11, 256
+LAYERS = {"shade": (18, 0.5, 72), "slope": (17, 1.0, 82)}  # deepest zoom, DEM pixel (m), JPEG quality
+BLOCK_Z, MIN_Z, T = 14, 11, 256
+# slope bands: (from degrees, RGB). 20 and 35 are the shore metric's walkable/scrambly/steep limits
+SLOPE_BANDS = [(0, (255, 255, 255)), (20, (205, 232, 120)), (25, (255, 232, 80)), (30, (255, 165, 55)),
+               (35, (232, 70, 60)), (45, (150, 70, 190)), (60, (45, 60, 160))]
+
+
+def use(layer):
+    global LAYER, OUT, MAX_Z, PX, QUALITY
+    LAYER, OUT = layer, fetch.LIDAR / "tiles" / layer
+    MAX_Z, PX, QUALITY = LAYERS[layer]
+
+
+use("shade")
+
+
+def slope_rgb(deg):
+    """Slope angle (degrees) -> uint8 RGB by SLOPE_BANDS."""
+    return np.array([c for _, c in SLOPE_BANDS], np.uint8)[np.digitize(deg, [d for d, _ in SLOPE_BANDS[1:]])]
 PAD = 12  # metres of DEM beyond the block, so hillshade and resampling have neighbours at the edge
 from_ll = Transformer.from_crs(4326, 26912, always_xy=True)
 to_ll = Transformer.from_crs(26912, 4326, always_xy=True)
@@ -50,12 +72,12 @@ def save(arr, z, x, y):
     f = tile_path(z, x, y)
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_suffix(".part")
-    Image.fromarray(arr).save(tmp, "JPEG", quality=72, optimize=True)
+    Image.fromarray(arr).save(tmp, "JPEG", quality=QUALITY, optimize=True)
     os.replace(tmp, f)
 
 
 def render_block(b):
-    """Render all z18 tiles of z14 block b = (bx, by). Returns (b, tiles written) or (b, None) if DEM is missing."""
+    """Render all deepest-zoom tiles of z14 block b = (bx, by). Returns (b, tiles written) or (b, None) if DEM is missing."""
     bx, by = b
     marker = OUT / "blocks" / f"{bx}_{by}"
     if marker.exists(): return b, 0
@@ -64,22 +86,28 @@ def render_block(b):
     ux, uy = from_ll.transform(ex, ey)
     bbox = (math.floor(ux.min()) - PAD, math.floor(uy.min()) - PAD, math.ceil(ux.max()) + PAD, math.ceil(uy.max()) + PAD)
     try:
-        z = ugrc.mosaic(bbox, 0.5)
+        z = ugrc.mosaic(bbox, PX)
     except LookupError:
         return b, None
     valid = ~np.isnan(z)
     n = 0
     if valid.any():
-        water, _ = render.water_mask(z, 0.5)
-        shade = render.shade_layer(np.where(valid, z, np.float32(0)), 0.5, water).astype(np.float32)
-        frac = (np.arange(k * T) + 0.5) / T  # pixel centres across the block, in z18 tile units
+        if LAYER == "slope":
+            src = render.slope_deg(np.where(valid, z, np.float32(0)), PX).astype(np.float32)
+            src[ndimage.binary_dilation(~valid)] = 0  # no fake cliff where the data stops
+        else:
+            water, _ = render.water_mask(z, PX)
+            src = render.shade_layer(np.where(valid, z, np.float32(0)), PX, water).astype(np.float32)
+        frac = (np.arange(k * T) + 0.5) / T  # pixel centres across the block, in MAX_Z tile units
         for j in range(k):  # one row of tiles at a time keeps the coordinate arrays small
             lon, lat = lonlat(MAX_Z, bx * k + frac[None, :], by * k + frac[j * T:(j + 1) * T, None])
             e, nn = from_ll.transform(*np.broadcast_arrays(lon, lat))
-            rc = np.array([(bbox[3] - nn) / 0.5 - 0.5, (e - bbox[0]) / 0.5 - 0.5])
+            rc = np.array([(bbox[3] - nn) / PX - 0.5, (e - bbox[0]) / PX - 0.5])
             ok = ndimage.map_coordinates(valid.astype(np.float32), rc, order=1, mode="constant") > 0.999
             if not ok.any(): continue
-            strip = np.where(ok, ndimage.map_coordinates(shade, rc, order=1, mode="nearest"), 255).astype(np.uint8)
+            strip = ndimage.map_coordinates(src, rc, order=1, mode="nearest")
+            # slope: interpolate the angle, then band it, so band edges stay crisp
+            strip = slope_rgb(np.where(ok, strip, 0)) if LAYER == "slope" else np.where(ok, strip, 255).astype(np.uint8)
             for i in range(k):
                 if ok[:, i * T:(i + 1) * T].any():
                     save(strip[:, i * T:(i + 1) * T], MAX_Z, bx * k + i, by * k + j); n += 1
@@ -106,7 +134,7 @@ def blocks(near=None):
 def parent(p):
     """Build tile p = (z, x, y) from its four children (missing ones are white)."""
     z, x, y = p
-    big = Image.new("L", (2 * T, 2 * T), 255)
+    big = Image.new("RGB" if LAYER == "slope" else "L", (2 * T, 2 * T), "white")
     for dx in (0, 1):
         for dy in (0, 1):
             f = tile_path(z + 1, 2 * x + dx, 2 * y + dy)
@@ -126,6 +154,7 @@ def pyramid(pool):
 def main():
     render.check_hillshade()
     fetch.OFFLINE = True
+    if "--layer" in sys.argv: use(sys.argv[sys.argv.index("--layer") + 1])
     near = None
     if "--near" in sys.argv:
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -133,7 +162,7 @@ def main():
         i = sys.argv.index("--near")
         lat, lng = lake_search.connect().execute("SELECT lat, lng FROM lake_search WHERE designation = ?", (sys.argv[i + 1],)).fetchone()
         near = (lng, lat, float(sys.argv[i + 2]))
-    with Pool(6, initializer=_offline) as pool:
+    with Pool(6, initializer=_worker, initargs=(LAYER,)) as pool:
         if "--pyramid-only" not in sys.argv:
             todo = blocks(near)
             done = written = skipped = 0
@@ -144,8 +173,9 @@ def main():
         pyramid(pool)
 
 
-def _offline():
+def _worker(layer):
     fetch.OFFLINE = True
+    use(layer)
 
 
 if __name__ == "__main__":

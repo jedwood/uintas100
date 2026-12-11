@@ -1,4 +1,4 @@
-const CACHE_NAME = 'uintas-v1796981876';
+const CACHE_NAME = 'uintas-v1797003072';
 
 // A version-INDEPENDENT cache used as a tiny key/value store shared between this
 // service worker and the page (the unseen-badge count, the last stocking report,

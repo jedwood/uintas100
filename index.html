@@ -37,6 +37,10 @@
         .lidar-layer.lidar-multiply { mix-blend-mode: multiply; }
         .lidar-opacity { background: #fff; padding: 4px 6px; line-height: 0; }
         .lidar-opacity input { width: 110px; }
+        .lidar-compare { background: #fff; padding: 3px 7px; font-size: 12px; cursor: pointer; }
+        .lidar-compare.on { background: #1e293b; color: #fff; }
+        .slope-legend { background: #fff; padding: 3px 5px; font-size: 10px; line-height: 1; display: flex; }
+        .slope-legend span { padding: 3px 4px; color: #111; }
         /* Expanded lake mini-map: the wrapper goes position:fixed, pinned (by
            toggleDetailMapExpanded, which sets top/left/width/height inline) to the
            card area below the sticky header; its slot keeps the collapsed
@@ -2376,7 +2380,9 @@
         // Greyscale hillshade tiles rendered from Utah's 0.5 m / 1 m lidar by
         // scripts/lidar/tiles.py and served by the Mini (too big for github.io).
         // Tiles viewed are kept in the persistent tile store by the service worker.
-        const LIDAR_TILE_PATH = '/api/lidar/shade/{z}/{x}/{y}.jpg';
+        const lidarTileUrl = kind => lidarBase() + '/api/lidar/' + kind + '/{z}/{x}/{y}.jpg';
+        const LIDAR_ONLY = 'Lidar only';   // the shade tiles as a basemap: nothing blended in, full crispness
+        const SLOPE_BANDS = [[20, '#cde878'], [25, '#ffe850'], [30, '#ffa537'], [35, '#e8463c'], [45, '#9646be'], [60, '#2d3ca0']];   // scripts/lidar/tiles.py SLOPE_BANDS
         const BLANK_TILE = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
         function lidarBase() {
             const stored = localStorage.getItem('uintas-sync-url') || localStorage.getItem('uintas-sync-url-auto');
@@ -2385,11 +2391,58 @@
             return [syncUrl, stored].find(usable) || SYNC_FALLBACKS[1];
         }
         function addLidarOverlay(map, control) {
-            const lidar = L.tileLayer(lidarBase() + LIDAR_TILE_PATH, {
+            const lidar = L.tileLayer(lidarTileUrl('shade'), {
                 minZoom: 11, maxNativeZoom: 18, maxZoom: MAP_MAX_ZOOM, crossOrigin: 'anonymous',
                 className: 'lidar-layer lidar-multiply', errorTileUrl: BLANK_TILE,   // no tile = no lidar there
                 opacity: +(localStorage.getItem('uintas-lidar-opacity') || 0.85), attribution: 'Lidar: Utah UGRC' });
             control.addOverlay(lidar, LIDAR_LAYER);
+            // no minZoom on a basemap (it would stop the map zooming out); below z11 it is simply blank
+            control.addBaseLayer(L.tileLayer(lidarTileUrl('shade'), { maxNativeZoom: 18, maxZoom: MAP_MAX_ZOOM,
+                crossOrigin: 'anonymous', errorTileUrl: BLANK_TILE, attribution: 'Lidar: Utah UGRC' }), LIDAR_ONLY);
+            // Slope angle: white below 20 degrees, so multiplied over any basemap only steep ground is tinted
+            const slope = L.tileLayer(lidarTileUrl('slope'), {
+                minZoom: 11, maxNativeZoom: 17, maxZoom: MAP_MAX_ZOOM, crossOrigin: 'anonymous',
+                className: 'lidar-layer lidar-multiply', errorTileUrl: BLANK_TILE, opacity: 0.8, attribution: 'Lidar: Utah UGRC' });
+            control.addOverlay(slope, SLOPE_LAYER);
+            const legend = new (L.Control.extend({
+                options: { position: 'bottomright' },
+                onAdd() {
+                    const div = L.DomUtil.create('div', 'leaflet-bar slope-legend');
+                    div.setAttribute('aria-label', 'Slope angle legend, degrees');
+                    div.innerHTML = SLOPE_BANDS.map(([deg, color], i) =>
+                        `<span style="background:${color};${i > 2 ? 'color:#fff' : ''}">${deg}°${i === SLOPE_BANDS.length - 1 ? '+' : ''}</span>`).join('');
+                    return div;
+                }
+            }))();
+            // Compare: satellite underneath, lidar on top, the strength slider cross-fades them. Tap again to go back.
+            let before = null;
+            const baseLayers = () => control._layers.filter(o => !o.overlay);
+            const compare = new (L.Control.extend({
+                options: { position: 'topright' },
+                onAdd() {
+                    const btn = L.DomUtil.create('button', 'leaflet-bar lidar-compare');
+                    btn.type = 'button'; btn.textContent = 'Sat ⇄ Lidar';
+                    btn.title = 'Compare satellite with lidar (drag the slider)';
+                    L.DomEvent.disableClickPropagation(btn);
+                    btn.addEventListener('click', () => {
+                        const swap = name => baseLayers().forEach(o => {
+                            if (o.name === name) map.addLayer(o.layer); else map.removeLayer(o.layer);
+                        });
+                        if (before) {
+                            swap(before.base);
+                            if (!before.lidar) map.removeLayer(lidar);
+                            before = null;
+                        } else {
+                            before = { base: (baseLayers().find(o => map.hasLayer(o.layer)) || {}).name, lidar: map.hasLayer(lidar) };
+                            swap('Satellite (Esri)');
+                            map.addLayer(lidar);
+                        }
+                        btn.classList.toggle('on', !!before);
+                    });
+                    return btn;
+                }
+            }))();
+            map.addControl(compare);
             let satellite = false;
             const blend = () => { const c = lidar.getContainer(); if (c) c.classList.toggle('lidar-multiply', !satellite); };
             const Strength = L.Control.extend({
@@ -2410,17 +2463,20 @@
             });
             const strength = new Strength();
             map.on('overlayadd', e => {
+                if (e.layer === slope) { map.addControl(legend); localStorage.setItem('uintas-slope-on', '1'); }
                 if (e.layer !== lidar) return;
                 map.addControl(strength); blend();
                 localStorage.setItem('uintas-lidar-on', '1');
             });
             map.on('overlayremove', e => {
+                if (e.layer === slope) { map.removeControl(legend); localStorage.removeItem('uintas-slope-on'); }
                 if (e.layer !== lidar) return;
                 map.removeControl(strength);
                 localStorage.removeItem('uintas-lidar-on');
             });
             map.on('baselayerchange', e => { satellite = /^Satellite/.test(e.name); blend(); });
             if (localStorage.getItem('uintas-lidar-on')) lidar.addTo(map);
+            if (localStorage.getItem('uintas-slope-on')) slope.addTo(map);
             return lidar;
         }
         let detailMap = null;   // the mini-map inside an open lake modal
@@ -3046,9 +3102,11 @@
         const OFFLINE_MIN_ZOOM = 6;                       // always include overview zooms (cheap)
         const OFFLINE_MAX_TILES = 30000;                  // refuse absurd downloads (~700MB+)
         const LIDAR_LAYER = 'Lidar relief';              // the overlay, served by the Mini; its tiles go 2 zooms deeper
-        const OFFLINE_LAYERS = ['USGS Topo', 'Satellite', 'Satellite + Labels', 'Satellite (Esri)', LIDAR_LAYER];
-        const OFFLINE_KB_PER_TILE = { 'USGS Topo': 22, 'Satellite': 30, 'Satellite + Labels': 35, 'Satellite (Esri)': 25, [LIDAR_LAYER]: 14 };
-        const offlineMinZoom = layer => layer === LIDAR_LAYER ? 11 : OFFLINE_MIN_ZOOM;   // no lidar tiles below z11
+        const SLOPE_LAYER = 'Slope angle';
+        const LIDAR_KINDS = { [LIDAR_LAYER]: ['shade', 18], [SLOPE_LAYER]: ['slope', 17] };   // tile set, deepest zoom
+        const OFFLINE_LAYERS = ['USGS Topo', 'Satellite', 'Satellite + Labels', 'Satellite (Esri)', LIDAR_LAYER, SLOPE_LAYER];
+        const OFFLINE_KB_PER_TILE = { 'USGS Topo': 22, 'Satellite': 30, 'Satellite + Labels': 35, 'Satellite (Esri)': 25, [LIDAR_LAYER]: 14, [SLOPE_LAYER]: 14 };
+        const offlineMinZoom = layer => LIDAR_KINDS[layer] ? 11 : OFFLINE_MIN_ZOOM;   // no lidar tiles below z11
         let offlineDraft = null;                          // bounds captured when the panel opens
         let offlineAbort = null;
 
@@ -3073,13 +3131,13 @@
         // The tile's key in the tile store. For lidar that is the host-independent
         // key the service worker uses (tileCacheKey), not the URL it is fetched from.
         function tileUrlFor(layerName, z, x, y) {
-            if (layerName === LIDAR_LAYER) return `https://lidar.uintas.invalid/shade/${z}/${x}/${y}.jpg`;
+            if (LIDAR_KINDS[layerName]) return `https://lidar.uintas.invalid/${LIDAR_KINDS[layerName][0]}/${z}/${x}/${y}.jpg`;
             return MAP_LAYERS[layerName].url
                 .replace('{z}', z).replace('{x}', x).replace('{y}', y).replace('{s}', 'a');
         }
         function tileFetchUrl(layerName, z, x, y) {
-            if (layerName !== LIDAR_LAYER) return tileUrlFor(layerName, z, x, y);
-            return lidarBase() + LIDAR_TILE_PATH.replace('{z}', z).replace('{x}', x).replace('{y}', y);
+            if (!LIDAR_KINDS[layerName]) return tileUrlFor(layerName, z, x, y);
+            return lidarTileUrl(LIDAR_KINDS[layerName][0]).replace('{z}', z).replace('{x}', x).replace('{y}', y);
         }
         function* areaTiles(area) {
             for (let z = area.minZ; z <= area.maxZ; z++) {
@@ -3140,7 +3198,7 @@
             // Layer choices (default to the active basemap when it's downloadable)
             const layerSel = document.getElementById('offline-layer');
             layerSel.innerHTML = OFFLINE_LAYERS.map(n => `<option value="${n}">${n}</option>`).join('');
-            layerSel.value = OFFLINE_LAYERS.includes(activeLayerName) ? activeLayerName : 'USGS Topo';
+            layerSel.value = activeLayerName === LIDAR_ONLY ? LIDAR_LAYER : OFFLINE_LAYERS.includes(activeLayerName) ? activeLayerName : 'USGS Topo';
 
             renderOfflineZoomOptions();
             layerSel.onchange = renderOfflineZoomOptions;
@@ -3162,7 +3220,7 @@
             const layer = document.getElementById('offline-layer').value;
             const kb = OFFLINE_KB_PER_TILE[layer] || 25;
             const sel = document.getElementById('offline-maxzoom');
-            const top = layer === LIDAR_LAYER ? 18 : 16;   // lidar's full detail is z18 (0.5 m)
+            const top = LIDAR_KINDS[layer] ? LIDAR_KINDS[layer][1] : 16;   // lidar's full detail is z18 (0.5 m)
             const labels = { [top - 3]: 'Overview', [top - 2]: 'Good', [top - 1]: 'High (recommended)', [top]: 'Maximum' };
             let html = '', firstOk = null;
             for (let maxZ = top - 3; maxZ <= top; maxZ++) {
@@ -3250,7 +3308,7 @@
                             if (resp) {
                                 bytes += Number(resp.headers.get('content-length')) || 0;
                                 await cache.put(url, resp);
-                            } else if (!(resp === false && area.layer === LIDAR_LAYER)) failed++;   // lidar simply stops at the edge of coverage
+                            } else if (!(resp === false && LIDAR_KINDS[area.layer])) failed++;   // lidar simply stops at the edge of coverage
                         }
                     } catch (e) { if (signal.aborted) return; failed++; }
                     done++;

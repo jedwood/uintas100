@@ -275,3 +275,17 @@ field trip.
   - **Next**: Jed sanity-checks the shore thresholds against lakes he knows, then push. Phase 7 still needs
     Xcode, the Apple Developer Program and the Capacitor/Tauri choice. Phase 5 needs `/mcp` → cloudflare-bindings;
     the pyramid is several GB, so check it against R2's 10 GB free tier first.
+- (2026-12-11, morning; Jed's requests after seeing it) **Pushed.** Added:
+  - **Slope-angle layer** (`uv run scripts/lidar/tiles.py --layer slope` → `tiles/slope/`, served at
+    `/api/lidar/slope/...`): slope of the 1 m grid, banded like CalTopo's (20/25/30/35/45/60°, colours in
+    `tiles.SLOPE_BANDS`, mirrored in `index.html`), white below 20° so it multiplies over any basemap. z17 down.
+    This is the answer to "steep ground facing the light looks benign in the hillshade". Overlay "Slope angle"
+    with a legend; also in the offline downloader.
+  - **"Lidar only" basemap**: the shade tiles with nothing blended in.
+  - **"Sat ⇄ Lidar" button** on both maps: switches to Esri satellite + lidar overlay so the strength slider
+    cross-fades them; tap again to go back to what was showing.
+  - **Known data gaps**: white rectangles in the relief (e.g. ~1.5 × 3.5 km east of Wall Lake A-29) are real
+    holes between the state surveys, not render bugs. USGS 3DEP 1 m covers the north and west slopes, so
+    `fetch.dem` could fill those; not done.
+  - Browser-probe gotcha: on `localhost` the app's sync fallback finds the live edits server at
+    `localhost:8802`. A test harness must answer `/api/ping` itself and the probe must block `:8802`.

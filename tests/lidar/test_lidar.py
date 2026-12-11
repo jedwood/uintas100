@@ -130,7 +130,18 @@ def test_tile_georeferencing():
         assert np.hypot(c - px_, r - py_) < 30 / 0.45 + 3                 # ...and within the cone's 30 m radius
         tiles.pyramid(type("P", (), {"imap_unordered": lambda self, f, it, chunksize=1: map(f, it)})())
         assert tiles.tile_path(11, int(x) >> 7, int(y) >> 7).exists()
+        # slope layer: the cone's 45-degree flank is red/purple, the flat ground around it white
+        assert tiles.slope_rgb(np.array([5, 22, 40])).tolist() == [[255, 255, 255], [205, 232, 120], [232, 70, 60]]
+        tiles.use("slope"); tiles.OUT = Path(tempfile.mkdtemp())
+        assert tiles.render_block(b)[1] == 64
+        x7, y7 = x / 2, y / 2
+        rgb = np.asarray(Image.open(tiles.tile_path(17, int(x7), int(y7)))).astype(int)
+        r, c = int((y7 - int(y7)) * 256), int((x7 - int(x7)) * 256)
+        flank, flat = rgb[r, c + 16], rgb[r, (c + 128) % 256]   # ~14 m and ~115 m east of the summit
+        assert flank[0] > 120 and flank[1] < 110, flank
+        assert flat.min() > 235, flat
     finally:
+        tiles.use("shade")
         ugrc.mosaic, tiles.OUT = old
 
 

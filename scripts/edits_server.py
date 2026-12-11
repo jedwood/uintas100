@@ -26,7 +26,7 @@ Endpoints (CORS-open, so the MacBook's own localhost:8000 app can call it):
                             photo full / thumbnail / private GPS sidecar into
                             the gitignored data/media/ (never committed)
     GET  /api/media/<id>.jpg | <id>_t.jpg
-    GET  /api/lidar/shade/<z>/<x>/<y>.jpg   lidar map tiles from data/cache/lidar/tiles/
+    GET  /api/lidar/{shade,slope}/<z>/<x>/<y>.jpg   lidar map tiles from data/cache/lidar/tiles/
     GET  /api/link-title?url=…  -> {title}  (the client can't fetch cross-origin)
 
 Conflict handling: every applied edit is appended to data/app_edits_log.jsonl
@@ -85,7 +85,7 @@ MEDIA_PATH_RE = re.compile(r"^/api/media/(p-[a-z0-9]+-[a-z0-9]{4})(\.jpg|_t\.jpg
 # Lidar map tiles rendered by scripts/lidar/tiles.py into the gitignored cache
 # (docs/lidar-plan.md). Too big for github.io, so the Mini serves them.
 LIDAR_TILES = os.path.join(REPO_ROOT, "data", "cache", "lidar", "tiles")
-LIDAR_PATH_RE = re.compile(r"^/api/lidar/(shade)/(\d{1,2})/(\d{1,7})/(\d{1,7})\.jpg$")
+LIDAR_PATH_RE = re.compile(r"^/api/lidar/(shade|slope)/(\d{1,2})/(\d{1,7})/(\d{1,7})\.jpg$")
 MEDIA_LIMITS = {".jpg": 12 * 1024 * 1024, "_t.jpg": 12 * 1024 * 1024, ".json": 4096}
 MAX_JOURNAL_BODY = 8 * 1024 * 1024
 LINK_TITLE_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
