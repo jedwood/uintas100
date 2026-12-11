@@ -60,21 +60,10 @@ def measure(lat, lng, acres_db, usgs=False):
     if usgs:
         z, source = fetch.dem(bbox), "USGS 3DEP 1m"
     else:
-        if not ugrc.project_at(ex, ny): return None
-        # mosaic, not one project: a project's index cell can be all nodata at its edge (Betsey X-7, Cliff G-5)
+        source = ugrc.project_at(ex, ny)  # the best project with data at the pin
+        if not source: return None
+        px = ugrc.rasters()[source][2]
         z = ugrc.mosaic(bbox, 1.0)  # 0.5 m is block-averaged, so slopes (and the thresholds) mean the same thing everywhere
-        source = px = None
-        for name in sorted(ugrc.tiles(), key=ugrc._rank):  # label = the best project with data at the pin
-            cells = ugrc.tiles()[name]
-            side = next(iter(cells.values()))[1]
-            x0, y0 = int(ex // side * side), int(ny // side * side)
-            if (x0, y0) not in cells: continue
-            t = ugrc.tile(cells[(x0, y0)][0], x0, y0, side)
-            tpx = side / t.shape[0]
-            if source is None: source, px = name, tpx  # fallback if the pin is a void in every project
-            if not np.isnan(t[int((y0 + side - ny) / tpx), int((ex - x0) / tpx)]):
-                source, px = name, tpx
-                break
     lake = lake_mask(z, 1.0, z.shape[0] // 2, z.shape[1] // 2)
     if lake is None: return {"source": source, "check": "no_water"}  # pin misplaced, or a pond too small/shallow to be flattened
     acres = float(lake.sum()) / 4047

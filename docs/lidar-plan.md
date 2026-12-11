@@ -289,3 +289,18 @@ field trip.
     `fetch.dem` could fill those; not done.
   - Browser-probe gotcha: on `localhost` the app's sync fallback finds the live edits server at
     `localhost:8802`. A test harness must answer `/api/ping` itself and the probe must block `:8802`.
+- (2026-12-11, later) **The "holes between surveys" were a placement bug, now fixed.** The UGRC index footprint is
+  not where the raster is: at a project's edge the footprint is clipped to the survey boundary while the file is a
+  whole grid cell (or the other way round), tile sizes vary inside a project (1, 1.5 and 2 km), and USFS R4 2023
+  (218 tiles, 0.5 m, the newest) is in Conus Albers. The old code looked tiles up on a fixed grid by footprint
+  corner, so every clipped edge tile and the whole Albers project were silently skipped. `ugrc.py` now records
+  each downloaded raster's own extent in `data/cache/lidar/ugrc_rasters.json` (`ugrc.py --scan`, ~3 min, run it
+  after any crawl) and places by that; Albers rasters are warped to UTM on read (agrees with the 2018 survey to
+  ~0.1 m). `ugrc.tiles()` is now only the download list. Result: **all 738 placed lakes have lidar** (Betsey X-7
+  and the five "uncovered" lakes included), and genuinely missing ground totals 0.18 km² across the range,
+  largest piece ~175 m across. No USGS fill needed. Shore scores and both tile sets were redone.
+  - Shore scores after the fix: 632 ok, 63 area_mismatch, 43 no_water (of 738).
+  - **Shore-steepness layer** (`tiles.py --layer shore` → `tiles/shore/`, overlay "Shore steepness"): the
+    prototype's coloured lake outlines, as tiles. Every flat water body in the DEM (not only lettered lakes) gets a
+    ~7 m ring in the shore-access bar's colours, each shoreline pixel scored by `shore.shore_profile`. Tiles exist
+    only where there is shoreline, so the set is small.

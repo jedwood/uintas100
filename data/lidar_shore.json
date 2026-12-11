@@ -568,12 +568,12 @@
 "A-59": {
 "source": "LiDAR2020_100cm_FEMAHQ_DEM_Tiles",
 "res_m": 1.0,
-"acres_lidar": 17.6,
+"acres_lidar": 15.7,
 "elev_ft": 9895,
-"walkable": 95.0,
-"scrambly": 5.0,
+"walkable": 95.5,
+"scrambly": 4.5,
 "steep": 0.0,
-"median_slope": 4.1,
+"median_slope": 4.7,
 "check": "area_mismatch"
 },
 "A-6": {
@@ -680,14 +680,14 @@
 "check": "ok"
 },
 "BR-11": {
-"source": "LiDAR2018_50cm_NorthernUtah_DEM_Tiles",
+"source": "LiDAR2023_50cm_USFSR4_DEM_Tiles",
 "res_m": 0.5,
-"acres_lidar": 9.7,
+"acres_lidar": 10.1,
 "elev_ft": 8892,
-"walkable": 91.3,
-"scrambly": 8.7,
+"walkable": 93.0,
+"scrambly": 7.0,
 "steep": 0.0,
-"median_slope": 5.1,
+"median_slope": 4.3,
 "check": "ok"
 },
 "BR-12": {
@@ -1170,7 +1170,7 @@
 "check": "ok"
 },
 "BR-8": {
-"source": "LiDAR2018_50cm_NorthernUtah_DEM_Tiles",
+"source": "LiDAR2023_50cm_USFSR4_DEM_Tiles",
 "check": "no_water"
 },
 "D-1": {
@@ -1242,6 +1242,17 @@
 "steep": 0.0,
 "median_slope": 1.2,
 "check": "area_mismatch"
+},
+"D-20": {
+"source": "LiDAR2020_100cm_CentralSouthernUtah_DEM_Tiles",
+"res_m": 1.0,
+"acres_lidar": 0.3,
+"elev_ft": 10310,
+"walkable": 100.0,
+"scrambly": 0.0,
+"steep": 0.0,
+"median_slope": 0.9,
+"check": "ok"
 },
 "D-25": {
 "source": "LiDAR2020_100cm_CentralSouthernUtah_DEM_Tiles",
@@ -1720,12 +1731,12 @@
 "G-102": {
 "source": "LiDAR2018_50cm_NorthernUtah_DEM_Tiles",
 "res_m": 0.5,
-"acres_lidar": 10.4,
+"acres_lidar": 8.5,
 "elev_ft": 9698,
-"walkable": 99.7,
-"scrambly": 0.3,
+"walkable": 100.0,
+"scrambly": 0.0,
 "steep": 0.0,
-"median_slope": 7.6,
+"median_slope": 4.3,
 "check": "ok"
 },
 "G-103": {
@@ -2333,8 +2344,15 @@
 "check": "ok"
 },
 "G-71": {
-"source": "LiDAR2022_50cm_WestEastUtah_DEM_Tiles",
-"check": "no_water"
+"source": "LiDAR2020_100cm_FEMAHQ_DEM_Tiles",
+"res_m": 1.0,
+"acres_lidar": 2.2,
+"elev_ft": 11535,
+"walkable": 100.0,
+"scrambly": 0.0,
+"steep": 0.0,
+"median_slope": 6.8,
+"check": "ok"
 },
 "G-72": {
 "source": "LiDAR2020_100cm_FEMAHQ_DEM_Tiles",
@@ -2382,6 +2400,17 @@
 "scrambly": 0.0,
 "steep": 0.0,
 "median_slope": 6.7,
+"check": "ok"
+},
+"G-77": {
+"source": "LiDAR2020_100cm_FEMAHQ_DEM_Tiles",
+"res_m": 1.0,
+"acres_lidar": 14.3,
+"elev_ft": 10882,
+"walkable": 72.4,
+"scrambly": 15.2,
+"steep": 12.4,
+"median_slope": 9.0,
 "check": "ok"
 },
 "G-78": {
@@ -2510,6 +2539,17 @@
 "source": "LiDAR2020_100cm_FEMAHQ_DEM_Tiles",
 "check": "no_water"
 },
+"G-98": {
+"source": "LiDAR2020_100cm_FEMAHQ_DEM_Tiles",
+"res_m": 1.0,
+"acres_lidar": 5.1,
+"elev_ft": 11221,
+"walkable": 98.9,
+"scrambly": 1.1,
+"steep": 0.0,
+"median_slope": 4.9,
+"check": "ok"
+},
 "G-99": {
 "source": "LiDAR2020_100cm_FEMAHQ_DEM_Tiles",
 "check": "no_water"
@@ -2595,6 +2635,17 @@
 "median_slope": 13.1,
 "check": "ok"
 },
+"GR-116": {
+"source": "LiDAR2020_50cm_FEMAHQ_DEM_Tiles",
+"res_m": 0.5,
+"acres_lidar": 5.6,
+"elev_ft": 10555,
+"walkable": 65.9,
+"scrambly": 33.1,
+"steep": 1.0,
+"median_slope": 17.2,
+"check": "ok"
+},
 "GR-119": {
 "source": "LiDAR2020_50cm_FEMAHQ_DEM_Tiles",
 "res_m": 0.5,
@@ -2675,12 +2726,12 @@
 "GR-13": {
 "source": "LiDAR2020_50cm_FEMAHQ_DEM_Tiles",
 "res_m": 0.5,
-"acres_lidar": 6.7,
+"acres_lidar": 7.5,
 "elev_ft": 10851,
-"walkable": 81.6,
-"scrambly": 15.5,
-"steep": 3.0,
-"median_slope": 9.7,
+"walkable": 86.0,
+"scrambly": 11.7,
+"steep": 2.2,
+"median_slope": 8.2,
 "check": "ok"
 },
 "GR-130": {
@@ -2805,8 +2856,15 @@
 "check": "ok"
 },
 "GR-145": {
-"source": "LiDAR2022_50cm_WestEastUtah_DEM_Tiles",
-"check": "no_water"
+"source": "LiDAR2020_100cm_FEMAHQ_DEM_Tiles",
+"res_m": 1.0,
+"acres_lidar": 4.3,
+"elev_ft": 11027,
+"walkable": 90.2,
+"scrambly": 9.8,
+"steep": 0.0,
+"median_slope": 7.9,
+"check": "ok"
 },
 "GR-147": {
 "source": "LiDAR2020_100cm_FEMAHQ_DEM_Tiles",
@@ -3435,12 +3493,12 @@
 "GR-5": {
 "source": "LiDAR2020_50cm_FEMAHQ_DEM_Tiles",
 "res_m": 0.5,
-"acres_lidar": 9.2,
+"acres_lidar": 9.8,
 "elev_ft": 10464,
-"walkable": 96.3,
-"scrambly": 3.7,
+"walkable": 95.3,
+"scrambly": 4.7,
 "steep": 0.0,
-"median_slope": 9.3,
+"median_slope": 9.7,
 "check": "ok"
 },
 "GR-50": {
@@ -3565,14 +3623,14 @@
 "check": "area_mismatch"
 },
 "JW-2": {
-"source": "LiDAR2018_50cm_NorthernUtah_DEM_Tiles",
+"source": "LiDAR2023_50cm_USFSR4_DEM_Tiles",
 "res_m": 0.5,
-"acres_lidar": 40.0,
-"elev_ft": 9790,
-"walkable": 98.2,
-"scrambly": 1.8,
+"acres_lidar": 43.2,
+"elev_ft": 9792,
+"walkable": 98.1,
+"scrambly": 1.9,
 "steep": 0.0,
-"median_slope": 7.6,
+"median_slope": 7.4,
 "check": "ok"
 },
 "LF-16": {
@@ -3877,14 +3935,14 @@
 "check": "ok"
 },
 "RC-24": {
-"source": "LiDAR2020_100cm_CentralSouthernUtah_DEM_Tiles",
-"res_m": 1.0,
-"acres_lidar": 0.4,
-"elev_ft": 10384,
+"source": "LiDAR2022_50cm_WestEastUtah_DEM_Tiles",
+"res_m": 0.5,
+"acres_lidar": 0.3,
+"elev_ft": 10385,
 "walkable": 100.0,
 "scrambly": 0.0,
 "steep": 0.0,
-"median_slope": 3.7,
+"median_slope": 0.4,
 "check": "ok"
 },
 "RC-25": {
@@ -6195,13 +6253,13 @@
 "X-13": {
 "source": "LiDAR2022_50cm_WestEastUtah_DEM_Tiles",
 "res_m": 0.5,
-"acres_lidar": 2.6,
+"acres_lidar": 5.3,
 "elev_ft": 10508,
-"walkable": 92.4,
-"scrambly": 7.1,
-"steep": 0.5,
-"median_slope": 11.2,
-"check": "area_mismatch"
+"walkable": 82.4,
+"scrambly": 17.4,
+"steep": 0.2,
+"median_slope": 11.8,
+"check": "ok"
 },
 "X-130": {
 "source": "LiDAR2022_50cm_WestEastUtah_DEM_Tiles",
@@ -6314,8 +6372,15 @@
 "check": "ok"
 },
 "X-2": {
-"source": "LiDAR2020_100cm_CentralSouthernUtah_DEM_Tiles",
-"check": "no_water"
+"source": "LiDAR2022_50cm_WestEastUtah_DEM_Tiles",
+"res_m": 0.5,
+"acres_lidar": 10.1,
+"elev_ft": 10278,
+"walkable": 88.5,
+"scrambly": 8.2,
+"steep": 3.3,
+"median_slope": 7.8,
+"check": "ok"
 },
 "X-20": {
 "source": "LiDAR2022_50cm_WestEastUtah_DEM_Tiles",
@@ -6342,12 +6407,12 @@
 "X-22": {
 "source": "LiDAR2022_50cm_WestEastUtah_DEM_Tiles",
 "res_m": 0.5,
-"acres_lidar": 40.4,
+"acres_lidar": 46.5,
 "elev_ft": 10013,
-"walkable": 95.8,
-"scrambly": 4.2,
+"walkable": 96.7,
+"scrambly": 3.3,
 "steep": 0.0,
-"median_slope": 8.0,
+"median_slope": 7.5,
 "check": "area_mismatch"
 },
 "X-22b": {
@@ -6672,12 +6737,12 @@
 "X-6": {
 "source": "LiDAR2020_100cm_CentralSouthernUtah_DEM_Tiles",
 "res_m": 1.0,
-"acres_lidar": 31.4,
+"acres_lidar": 29.3,
 "elev_ft": 10216,
-"walkable": 93.4,
-"scrambly": 6.6,
+"walkable": 93.9,
+"scrambly": 6.1,
 "steep": 0.0,
-"median_slope": 6.8,
+"median_slope": 5.4,
 "check": "ok"
 },
 "X-60": {
@@ -6758,8 +6823,15 @@
 "check": "area_mismatch"
 },
 "X-7": {
-"source": "LiDAR2020_100cm_CentralSouthernUtah_DEM_Tiles",
-"check": "no_water"
+"source": "LiDAR2022_50cm_WestEastUtah_DEM_Tiles",
+"res_m": 0.5,
+"acres_lidar": 32.5,
+"elev_ft": 10353,
+"walkable": 81.4,
+"scrambly": 17.4,
+"steep": 1.1,
+"median_slope": 13.9,
+"check": "ok"
 },
 "X-71": {
 "source": "LiDAR2022_50cm_WestEastUtah_DEM_Tiles",
@@ -6823,12 +6895,12 @@
 "X-8": {
 "source": "LiDAR2020_100cm_CentralSouthernUtah_DEM_Tiles",
 "res_m": 1.0,
-"acres_lidar": 79.7,
+"acres_lidar": 75.3,
 "elev_ft": 10292,
-"walkable": 80.5,
-"scrambly": 16.2,
+"walkable": 80.9,
+"scrambly": 15.8,
 "steep": 3.3,
-"median_slope": 12.4,
+"median_slope": 11.7,
 "check": "ok"
 },
 "X-80": {
@@ -7459,15 +7531,15 @@
 "check": "ok"
 },
 "Z-27": {
-"source": "LiDAR2020_100cm_CentralSouthernUtah_DEM_Tiles",
-"res_m": 1.0,
-"acres_lidar": 0.7,
+"source": "LiDAR2022_50cm_WestEastUtah_DEM_Tiles",
+"res_m": 0.5,
+"acres_lidar": 2.8,
 "elev_ft": 10748,
-"walkable": 76.9,
-"scrambly": 23.1,
+"walkable": 90.4,
+"scrambly": 9.6,
 "steep": 0.0,
-"median_slope": 10.7,
-"check": "area_mismatch"
+"median_slope": 5.1,
+"check": "ok"
 },
 "Z-28": {
 "source": "LiDAR2022_50cm_WestEastUtah_DEM_Tiles",
@@ -7514,12 +7586,26 @@
 "check": "ok"
 },
 "Z-31": {
-"source": "LiDAR2020_100cm_CentralSouthernUtah_DEM_Tiles",
-"check": "no_water"
+"source": "LiDAR2022_50cm_WestEastUtah_DEM_Tiles",
+"res_m": 0.5,
+"acres_lidar": 4.8,
+"elev_ft": 10751,
+"walkable": 59.4,
+"scrambly": 38.4,
+"steep": 2.2,
+"median_slope": 17.5,
+"check": "ok"
 },
 "Z-32": {
-"source": "LiDAR2020_100cm_CentralSouthernUtah_DEM_Tiles",
-"check": "no_water"
+"source": "LiDAR2022_50cm_WestEastUtah_DEM_Tiles",
+"res_m": 0.5,
+"acres_lidar": 16.2,
+"elev_ft": 10930,
+"walkable": 60.1,
+"scrambly": 35.4,
+"steep": 4.4,
+"median_slope": 17.3,
+"check": "ok"
 },
 "Z-33": {
 "source": "LiDAR2022_50cm_WestEastUtah_DEM_Tiles",
@@ -7598,6 +7684,17 @@
 "median_slope": 7.2,
 "check": "ok"
 },
+"Z-4": {
+"source": "LiDAR2020_100cm_CentralSouthernUtah_DEM_Tiles",
+"res_m": 1.0,
+"acres_lidar": 8.3,
+"elev_ft": 10385,
+"walkable": 87.2,
+"scrambly": 12.8,
+"steep": 0.0,
+"median_slope": 8.7,
+"check": "ok"
+},
 "Z-40": {
 "source": "LiDAR2022_50cm_WestEastUtah_DEM_Tiles",
 "res_m": 0.5,
@@ -7667,12 +7764,12 @@
 "Z-5": {
 "source": "LiDAR2020_100cm_CentralSouthernUtah_DEM_Tiles",
 "res_m": 1.0,
-"acres_lidar": 4.1,
+"acres_lidar": 5.7,
 "elev_ft": 10078,
-"walkable": 99.6,
-"scrambly": 0.4,
+"walkable": 93.1,
+"scrambly": 6.9,
 "steep": 0.0,
-"median_slope": 5.7,
+"median_slope": 6.3,
 "check": "ok"
 },
 "Z-6": {

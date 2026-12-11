@@ -49,56 +49,61 @@ def test_mosaic_stitching():
         pass
 
 
-def test_ugrc_mosaic():
-    """A 0.5 m window across four 1 km tiles comes back as the plane it was cut from; a missing tile is nan."""
+def _fake_rasters(spec):
+    """{project: [(x0, y0, side, px), ...]} -> (ugrc._rasters value, fake tile()) cut from one plane."""
     plane = lambda x, y: 3000 + 0.1 * x - 0.07 * y
+    ras = {n: (np.array([[x, y, x + s, y + s] for x, y, s, _ in cells], float), [f"{x},{y},{s},{px}" for x, y, s, px in cells], cells[0][3])
+           for n, cells in spec.items()}
 
-    def fake_tile(url, *cell):  # url = "x0,y0"
-        x0, y0 = map(int, url.split(","))
-        xs = np.arange(x0 + .25, x0 + 1000, .5); ys = np.arange(y0 + 1000 - .25, y0, -.5)
-        return plane(xs[None, :], ys[:, None]).astype(np.float32)
+    def tile(url):
+        x0, y0, side, px = map(float, url.split(","))
+        xs = np.arange(x0 + px / 2, x0 + side, px); ys = np.arange(y0 + side - px / 2, y0, -px)
+        return plane(xs[None, :], ys[:, None]).astype(np.float32), x0, y0 + side, px
+    return ras, tile, plane
 
-    corners = [(500000, 4500000), (501000, 4500000), (500000, 4501000), (501000, 4501000)]
-    old = ugrc._tiles, ugrc.tile
+
+def test_ugrc_mosaic():
+    """A 0.5 m window across four tiles comes back as the plane it was cut from; a missing tile is nan.
+    Tiles are placed by their own extent: one here is 1.5 km and off the km grid, as at real project edges."""
+    A, B = "LiDAR2022_50cm_T_DEM_Tiles", "LiDAR2020_100cm_T_DEM_Tiles"
+    ras, tile, plane = _fake_rasters({A: [(500000, 4500000, 1000, .5), (501000, 4500000, 1000, .5), (500000, 4501000, 1000, .5),
+                                          (501000, 4501000, 1500, .5)],
+                                      B: [(500000, 4500000, 1000, 1.), (700000, 4500000, 1000, 1.)]})
+    old = ugrc._rasters, ugrc.tile
     try:
-        ugrc.tile = fake_tile
-        ugrc._tiles = {"LiDAR2022_50cm_T_DEM_Tiles": {c: (f"{c[0]},{c[1]}", 1000) for c in corners},
-                       "LiDAR2020_100cm_T_DEM_Tiles": {corners[0]: ("x", 1000), (700000, 4500000): ("x", 1000)}}
-        assert ugrc.project_at(500500, 4500500) == "LiDAR2022_50cm_T_DEM_Tiles"   # 0.5 m beats 1 m
-        assert ugrc.project_at(700500, 4500500) == "LiDAR2020_100cm_T_DEM_Tiles" and ugrc.project_at(1, 1) is None
-        bbox = (500700, 4500600, 501400, 4501300)
+        ugrc._rasters, ugrc.tile = ras, tile
+        assert ugrc.project_at(500500, 4500500) == A   # 0.5 m beats 1 m
+        assert ugrc.project_at(700500, 4500500) == B and ugrc.project_at(1, 1) is None
+        bbox = (500700, 4500600, 502400, 4502300)
         z, px = ugrc.dem(bbox)
         xs = np.arange(bbox[0] + .25, bbox[2], .5); ys = np.arange(bbox[3] - .25, bbox[1], -.5)
-        assert px == 0.5 and z.shape == (1400, 1400) and np.allclose(z, plane(xs[None, :], ys[:, None]), atol=0.01)
-        del ugrc._tiles["LiDAR2022_50cm_T_DEM_Tiles"][corners[3]]  # NE tile gone -> NE corner of the window is nan
-        z, _ = ugrc.dem(bbox, "LiDAR2022_50cm_T_DEM_Tiles")
-        assert np.isnan(z[:600, 600:]).all() and not np.isnan(z[600:, :]).any() and not np.isnan(z[:, :600]).any()
+        want = plane(xs[None, :], ys[:, None])
+        have = ~np.isnan(z)
+        assert px == 0.5 and z.shape == (3400, 3400) and np.allclose(z[have], want[have], atol=0.01)
+        assert have[:2600, 600:].all() and have[2600:, :2600].all()          # the big NE tile reaches past the km grid
+        assert not have[2600:, 2600:].any()                                    # ...and nothing lies south of it, east of 502000
+        ras[A] = (ras[A][0][:3], ras[A][1][:3], .5)  # NE tile gone -> NE corner of the window is nan
+        z, _ = ugrc.dem(bbox, A)
+        assert np.isnan(z[:2600, 600:]).all() and not np.isnan(z[2600:, :2600]).any()
     finally:
-        ugrc._tiles, ugrc.tile = old
+        ugrc._rasters, ugrc.tile = old
 
 
 def test_ugrc_mosaic_mixes_projects():
     """mosaic() fills from the best project first and resamples a 1 m neighbour to 0.5 m in the right place."""
-    plane = lambda x, y: 3000 + 0.1 * x - 0.07 * y
-
-    def fake_tile(url, *cell):  # url = "x0,y0,px"
-        x0, y0, px = url.split(","); x0, y0, px = int(x0), int(y0), float(px)
-        xs = np.arange(x0 + px / 2, x0 + 1000, px); ys = np.arange(y0 + 1000 - px / 2, y0, -px)
-        return plane(xs[None, :], ys[:, None]).astype(np.float32)
-
-    old = ugrc._tiles, ugrc.tile
+    A, B = "LiDAR2022_50cm_T_DEM_Tiles", "LiDAR2020_100cm_T_DEM_Tiles"
+    ras, tile, plane = _fake_rasters({A: [(500000, 4500000, 1000, .5)], B: [(500000, 4500000, 1000, 1.), (501000, 4500000, 1000, 1.)]})
+    old = ugrc._rasters, ugrc.tile
     try:
-        ugrc.tile = fake_tile
-        ugrc._tiles = {"LiDAR2022_50cm_T_DEM_Tiles": {(500000, 4500000): ("500000,4500000,0.5", 1000)},
-                       "LiDAR2020_100cm_T_DEM_Tiles": {(500000, 4500000): ("never-read", 1000),
-                                                       (501000, 4500000): ("501000,4500000,1.0", 1000)}}
+        ugrc._rasters, ugrc.tile = ras, tile
         bbox = (500600, 4500200, 501400, 4500700)
-        z = ugrc.mosaic(bbox, 0.5)
-        xs = np.arange(bbox[0] + .25, bbox[2], .5); ys = np.arange(bbox[3] - .25, bbox[1], -.5)
-        assert z.shape == (1000, 1600) and np.allclose(z, plane(xs[None, :], ys[:, None]), atol=0.06), np.nanmax(np.abs(z - plane(xs[None, :], ys[:, None])))
+        for px in (0.5, 1.0):
+            z = ugrc.mosaic(bbox, px)
+            xs = np.arange(bbox[0] + px / 2, bbox[2], px); ys = np.arange(bbox[3] - px / 2, bbox[1], -px)
+            assert z.shape == (round(500 / px), round(800 / px)) and np.allclose(z, plane(xs[None, :], ys[:, None]), atol=0.06), px
         assert np.isnan(ugrc.mosaic((502000, 4500000, 502100, 4500100), 0.5)).all()
     finally:
-        ugrc._tiles, ugrc.tile = old
+        ugrc._rasters, ugrc.tile = old
 
 
 def test_tile_georeferencing():
@@ -140,6 +145,17 @@ def test_tile_georeferencing():
         flank, flat = rgb[r, c + 16], rgb[r, (c + 128) % 256]   # ~14 m and ~115 m east of the summit
         assert flank[0] > 120 and flank[1] < 110, flank
         assert flat.min() > 235, flat
+        # shore layer: a flat 40 m disk in a 10-degree cone is a lake with an all-walkable (green) outline
+        def lake_mosaic(bbox, px):
+            xs = np.arange(bbox[0] + px / 2, bbox[2], px); ys = np.arange(bbox[3] - px / 2, bbox[1], -px)
+            return (3000 + np.maximum(np.hypot(xs[None, :] - e0, ys[:, None] - n0) - 40, 0) * np.tan(np.radians(10))).astype(np.float32)
+        ugrc.mosaic = lake_mosaic
+        tiles.use("shore"); tiles.OUT = Path(tempfile.mkdtemp())
+        assert 1 <= tiles.render_block(b)[1] <= 4          # only the tiles the outline touches
+        rgb = np.asarray(Image.open(tiles.tile_path(17, int(x7), int(y7)))).astype(int)
+        ring, mid = rgb[r, c + 45], rgb[r, c + 10]           # ~40 m east of the centre is shoreline; 9 m is open water
+        assert ring[1] > 180 and ring[0] < 140 and ring[2] < 190, ring
+        assert mid.min() > 235, mid
     finally:
         tiles.use("shade")
         ugrc.mosaic, tiles.OUT = old

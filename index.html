@@ -2404,6 +2404,11 @@
                 minZoom: 11, maxNativeZoom: 17, maxZoom: MAP_MAX_ZOOM, crossOrigin: 'anonymous',
                 className: 'lidar-layer lidar-multiply', errorTileUrl: BLANK_TILE, opacity: 0.8, attribution: 'Lidar: Utah UGRC' });
             control.addOverlay(slope, SLOPE_LAYER);
+            // Shore steepness: every lake outlined in the shore-access bar's colours (white elsewhere, so it multiplies)
+            const shore = L.tileLayer(lidarTileUrl('shore'), {
+                minZoom: 12, maxNativeZoom: 17, maxZoom: MAP_MAX_ZOOM, crossOrigin: 'anonymous',
+                className: 'lidar-layer lidar-multiply', errorTileUrl: BLANK_TILE, attribution: 'Lidar: Utah UGRC' });
+            control.addOverlay(shore, SHORE_LAYER);
             const legend = new (L.Control.extend({
                 options: { position: 'bottomright' },
                 onAdd() {
@@ -2464,12 +2469,14 @@
             const strength = new Strength();
             map.on('overlayadd', e => {
                 if (e.layer === slope) { map.addControl(legend); localStorage.setItem('uintas-slope-on', '1'); }
+                if (e.layer === shore) localStorage.setItem('uintas-shore-on', '1');
                 if (e.layer !== lidar) return;
                 map.addControl(strength); blend();
                 localStorage.setItem('uintas-lidar-on', '1');
             });
             map.on('overlayremove', e => {
                 if (e.layer === slope) { map.removeControl(legend); localStorage.removeItem('uintas-slope-on'); }
+                if (e.layer === shore) localStorage.removeItem('uintas-shore-on');
                 if (e.layer !== lidar) return;
                 map.removeControl(strength);
                 localStorage.removeItem('uintas-lidar-on');
@@ -2477,6 +2484,7 @@
             map.on('baselayerchange', e => { satellite = /^Satellite/.test(e.name); blend(); });
             if (localStorage.getItem('uintas-lidar-on')) lidar.addTo(map);
             if (localStorage.getItem('uintas-slope-on')) slope.addTo(map);
+            if (localStorage.getItem('uintas-shore-on')) shore.addTo(map);
             return lidar;
         }
         let detailMap = null;   // the mini-map inside an open lake modal
@@ -3103,9 +3111,10 @@
         const OFFLINE_MAX_TILES = 30000;                  // refuse absurd downloads (~700MB+)
         const LIDAR_LAYER = 'Lidar relief';              // the overlay, served by the Mini; its tiles go 2 zooms deeper
         const SLOPE_LAYER = 'Slope angle';
-        const LIDAR_KINDS = { [LIDAR_LAYER]: ['shade', 18], [SLOPE_LAYER]: ['slope', 17] };   // tile set, deepest zoom
-        const OFFLINE_LAYERS = ['USGS Topo', 'Satellite', 'Satellite + Labels', 'Satellite (Esri)', LIDAR_LAYER, SLOPE_LAYER];
-        const OFFLINE_KB_PER_TILE = { 'USGS Topo': 22, 'Satellite': 30, 'Satellite + Labels': 35, 'Satellite (Esri)': 25, [LIDAR_LAYER]: 14, [SLOPE_LAYER]: 14 };
+        const SHORE_LAYER = 'Shore steepness';
+        const LIDAR_KINDS = { [LIDAR_LAYER]: ['shade', 18], [SLOPE_LAYER]: ['slope', 17], [SHORE_LAYER]: ['shore', 17] };   // tile set, deepest zoom
+        const OFFLINE_LAYERS = ['USGS Topo', 'Satellite', 'Satellite + Labels', 'Satellite (Esri)', LIDAR_LAYER, SLOPE_LAYER, SHORE_LAYER];
+        const OFFLINE_KB_PER_TILE = { 'USGS Topo': 22, 'Satellite': 30, 'Satellite + Labels': 35, 'Satellite (Esri)': 25, [LIDAR_LAYER]: 14, [SLOPE_LAYER]: 14, [SHORE_LAYER]: 2 };
         const offlineMinZoom = layer => LIDAR_KINDS[layer] ? 11 : OFFLINE_MIN_ZOOM;   // no lidar tiles below z11
         let offlineDraft = null;                          // bounds captured when the panel opens
         let offlineAbort = null;
