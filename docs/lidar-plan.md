@@ -16,11 +16,11 @@ and add anything the next phase needs under "Handoff notes".
 
 - [ ] **Phase 0**: Jed's decisions and accounts (see "Needs Jed"); nothing here blocks Phases 2–4
 - [x] **Phase 1**: port the prototype into the repo as real scripts + tests
-- [ ] **Phase 2**: polite nightly crawler → raw UGRC DEM tiles (0.5 m / 1 m) for every lake area, both slopes
-- [ ] **Phase 3**: shore-access metrics for all 733 covered lakes → `lake_search` columns
-- [ ] **Phase 4**: render web-mercator tile pyramids (lidar shade + colour, topo, imagery) + package
-- [ ] **Phase 5**: host packages on Cloudflare R2
-- [ ] **Phase 6**: web app: lidar layer toggle + shore-access in the lake modal
+- [x] **Phase 2**: crawler → raw UGRC DEM tiles (0.5 m / 1 m), every tile in the lake box, both slopes (5,879 zips, 40 GB, done 2026-12-11)
+- [x] **Phase 3**: shore-access metrics for all 733 covered lakes → `lake_search` columns (thresholds still need Jed's sanity check)
+- [~] **Phase 4**: grey shade pyramid z11–z18 rendered as loose JPEGs (2026-12-11). Not done: colour layer, topo/imagery pyramids, PMTiles/MBTiles packaging
+- [ ] **Phase 5**: host packages on Cloudflare R2. **Deferred by Jed 2026-12-10: the Mini serves tiles over Tailscale for now** (`/api/lidar/shade/z/x/y.jpg` on the edits server)
+- [x] **Phase 6**: web app: lidar overlay + strength slider, Esri satellite basemap, shore-access bar in the lake modal, lidar in the offline downloader (committed, **not pushed**)
 - [ ] **Phase 7**: native iOS shell with every tile on the phone
 - [ ] **Phase 8**: airplane-mode acceptance test, then field test
 
@@ -132,9 +132,8 @@ guesses; have Jed sanity-check against shores he knows** before shipping the col
 - [ ] Apple Developer Program ($99/yr) so a self-built app doesn't expire after 7 days
       (free provisioning) and TestFlight works. Decide Capacitor vs Tauri-mobile (Jed knows Tauri).
 - [ ] Install full Xcode on the Mini (re-checked 2026-12-10: still only Command Line Tools).
-- [ ] Imagery source decision (Esri vs public-domain USGS imagery vs none).
-- [ ] OK to add the nightly crawler (it writes only `data/cache/lidar/` and R2, never git;
-      doesn't touch the single-writer DB invariant).
+- [x] Imagery source decision: **Esri World Imagery** (Jed, 2026-12-10).
+- [x] Crawler: Jed chose "everything in the box"; it ran once overnight 2026-12-10/11 and is finished. No launchd job was added (nothing left to crawl).
 
 ## Phases
 
@@ -241,3 +240,36 @@ field trip.
   useful as a cross-check); a window that straddles two projects is nan outside the pin's project.
   - `scripts/lidar_prototype/prototype_page.html` is **kept** (the only copy of the slider +
     multiply-blend page code outside the artifact); delete it at the end of Phase 6.
+- (2026-12-11, overnight run) **Phases 2, 3, 6 done; Phase 4 partly.** Jed's decisions that night: download
+  everything in the box; commit but don't push; tiles hosted by the Mini over Tailscale (R2 later); Esri imagery.
+  - **Raw data**: `scripts/lidar/crawl.py` fetched every DEM tile in the index: 5,879 zips, 40 GB, in
+    `data/cache/lidar/ugrc/` (cache key includes the project path because tile names repeat across projects).
+    ~1.7 s a tile at a 1 s pause, no failures. One project (`heber-valley-uintah-basin-2018`, 269 tiles) is
+    ERDAS `.img`, read through rasterio; everything else is GeoTIFF read by PIL. Edge tiles are cropped files and
+    are placed by their own georeferencing.
+  - **Shore** (`uv run scripts/lidar/shore.py --all [--redo]` → `data/lidar_shore.json` → `lake_search` columns and
+    `lakes_data.json`'s `shore`): scored on `ugrc.mosaic` (best project per pixel) so lakes at a project's edge
+    work. `lidar_check`: `ok`, `area_mismatch` (lidar outline <0.5× or >2× the DB acreage: drawn-down reservoir or
+    the wrong pond; the modal says so), `no_water` (no flat surface within 80 m of the pin: tiny/unflattened pond,
+    a misplaced pin, or a hole in the data, e.g. Betsey X-7 sits just past the edge of a cropped tile). A-49 and
+    A-38 find the same pond. Five lakes have no UGRC tile at all (D-20, Z-4, GR-116, G-77, G-98).
+  - **Tiles** (`uv run scripts/lidar/tiles.py [--near <lake> <km>] [--pyramid-only]`): work unit is a z14 block;
+    mosaic at 0.5 m (1 m upsampled) → hillshade → reproject → 256 z18 tiles; z17…z11 averaged from children.
+    **Decision: z18 everywhere** (not just where the data is 0.5 m) to keep one code path. Greyscale JPEG q72 in
+    `data/cache/lidar/tiles/shade/{z}/{x}/{y}.jpg`; `blocks/` holds done-markers, delete one to re-render it.
+    Re-render is local and resumable. Loose files, no PMTiles: the Mini serves them straight from disk.
+  - **Serving**: `scripts/edits_server.py` `GET /api/lidar/shade/{z}/{x}/{y}.jpg` (30-day cache header). The
+    LaunchAgent was restarted 2026-12-11 so it is live at `http://olaf.local:8802` and
+    `https://olaf.tail89dcea.ts.net:8443`.
+  - **App** (`index.html`, `service-worker.js`): overlay "Lidar relief" on both maps, multiply over topo, plain
+    blend over "Satellite (Esri)" so the strength slider cross-fades photo ⇄ bare earth; maps zoom to 20
+    (overzoom); viewed tiles go in the persistent `uintas-tiles` store under a host-independent key; lidar and
+    Esri are in the ⤓ offline downloader; shore-access bar in the lake modal. Off github.io the tiles only load
+    when the phone can reach the Mini (tailnet), so offline use depends on the downloader until Phase 7.
+  - **Not done / not checked**: colour (tinted) layer; a dedicated compare control in the lake modal; bulk
+    offline download of lidar in a real browser; WebKit run of `tests/journal/run.sh`; anything on a real
+    iPhone; `coverage.py --refresh` (USGS, now only a cross-check). `scripts/lidar_prototype/prototype_page.html`
+    can be deleted now.
+  - **Next**: Jed sanity-checks the shore thresholds against lakes he knows, then push. Phase 7 still needs
+    Xcode, the Apple Developer Program and the Capacitor/Tauri choice. Phase 5 needs `/mcp` → cloudflare-bindings;
+    the pyramid is several GB, so check it against R2's 10 GB free tier first.

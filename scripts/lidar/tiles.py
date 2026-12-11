@@ -1,5 +1,5 @@
 # /// script
-# dependencies = ["numpy", "scipy", "pillow", "pyproj"]
+# dependencies = ["numpy", "scipy", "pillow", "pyproj", "rasterio"]
 # ///
 """Render the lidar shade layer as web-mercator map tiles (docs/lidar-plan.md, Phase 4).
 

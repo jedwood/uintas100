@@ -1,5 +1,5 @@
 # /// script
-# dependencies = ["numpy", "pillow", "pyproj"]
+# dependencies = ["numpy", "pillow", "pyproj", "rasterio"]
 # ///
 """Polite bulk download of every UGRC DEM tile over the Uintas (docs/lidar-plan.md, Phase 2).
 

@@ -1,5 +1,5 @@
 # /// script
-# dependencies = ["numpy", "scipy", "pillow", "pyproj"]
+# dependencies = ["numpy", "scipy", "pillow", "pyproj", "rasterio"]
 # ///
 """Utah UGRC lidar DEM tiles: static 1 km zips, mostly 0.5 m, covering BOTH slopes of the Uintas.
 
@@ -79,11 +79,16 @@ def tile(url, x0, y0, side):
     raw = fetch.get(url, {}, cache_key(url))
     zf = zipfile.ZipFile(io.BytesIO(raw))
     name = next(n for n in zf.namelist() if n.lower().endswith((".tif", ".img")))
-    # shortcut: PIL reads the GeoTIFFs but not the two 2018 Uintah/Heber projects' ERDAS .img; add GDAL if a lake needs them
-    im = Image.open(io.BytesIO(zf.read(name)))
-    z = np.array(im, dtype=np.float32)
-    z[z < -1000] = np.nan  # GDAL_NODATA -999999
-    px, (_, _, _, ux, uy, _) = im.tag_v2[33550][0], im.tag_v2[33922]  # ModelPixelScale, ModelTiepoint (upper-left corner)
+    data = zf.read(name)
+    if name.lower().endswith(".img"):  # the 2018 Heber/Uintah Basin project ships ERDAS .img, which PIL can't read
+        import rasterio
+        with rasterio.MemoryFile(data) as mf, mf.open() as r:
+            z, px, ux, uy = r.read(1), r.res[0], r.bounds.left, r.bounds.top
+    else:
+        im = Image.open(io.BytesIO(data))
+        z = np.array(im, dtype=np.float32)
+        px, (_, _, _, ux, uy, _) = im.tag_v2[33550][0], im.tag_v2[33922]  # ModelPixelScale, ModelTiepoint (upper-left corner)
+    z[z < -1000] = np.nan  # GDAL_NODATA -999999 (.img: -3.4e38)
     n = round(side / px)
     if z.shape == (n, n) and round(ux) == x0 and round(uy) == y0 + side: return z
     full = np.full((n, n), np.nan, np.float32)

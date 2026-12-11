@@ -6,4 +6,4 @@
 #   tests/lidar/run.sh
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-exec uv run --with numpy --with scipy --with pillow --with pyproj --with shapely python3 tests/lidar/test_lidar.py
+exec uv run --with numpy --with scipy --with pillow --with rasterio --with pyproj --with shapely python3 tests/lidar/test_lidar.py

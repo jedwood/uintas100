@@ -1,5 +1,5 @@
 # /// script
-# dependencies = ["numpy", "scipy", "pillow", "pyproj"]
+# dependencies = ["numpy", "scipy", "pillow", "pyproj", "rasterio"]
 # ///
 """Shore-access metric: how much of a lake's shoreline is walkable, from the 1 m lidar DEM.
 
@@ -60,12 +60,21 @@ def measure(lat, lng, acres_db, usgs=False):
     if usgs:
         z, source = fetch.dem(bbox), "USGS 3DEP 1m"
     else:
-        source = ugrc.project_at(ex, ny)
-        if not source: return None
-        z, px = ugrc.dem(bbox, source)
-        if px == 0.5:  # score every lake at 1 m so slopes (and the thresholds) mean the same thing everywhere
-            z = z[:z.shape[0] // 2 * 2, :z.shape[1] // 2 * 2].reshape(z.shape[0] // 2, 2, z.shape[1] // 2, 2).mean((1, 3))
-        assert px in (0.5, 1.0), px
+        if not ugrc.project_at(ex, ny): return None
+        # mosaic, not one project: a project's index cell can be all nodata at its edge (Betsey X-7, Cliff G-5)
+        z = ugrc.mosaic(bbox, 1.0)  # 0.5 m is block-averaged, so slopes (and the thresholds) mean the same thing everywhere
+        source = px = None
+        for name in sorted(ugrc.tiles(), key=ugrc._rank):  # label = the best project with data at the pin
+            cells = ugrc.tiles()[name]
+            side = next(iter(cells.values()))[1]
+            x0, y0 = int(ex // side * side), int(ny // side * side)
+            if (x0, y0) not in cells: continue
+            t = ugrc.tile(cells[(x0, y0)][0], x0, y0, side)
+            tpx = side / t.shape[0]
+            if source is None: source, px = name, tpx  # fallback if the pin is a void in every project
+            if not np.isnan(t[int((y0 + side - ny) / tpx), int((ex - x0) / tpx)]):
+                source, px = name, tpx
+                break
     lake = lake_mask(z, 1.0, z.shape[0] // 2, z.shape[1] // 2)
     if lake is None: return {"source": source, "check": "no_water"}  # pin misplaced, or a pond too small/shallow to be flattened
     acres = float(lake.sum()) / 4047
