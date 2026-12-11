@@ -93,6 +93,17 @@ trip_count > 0`. A trip's full text is in the journal file, not the cache.
   path"; say so rather than quoting it as a hiking distance. For a real
   hiking number use `min_hike_mi` (Falcon guide, round trip) or
   `dwr_trail_miles` (DWR's own one-way trail miles, 77 lakes).
+- **Shore access comes from lidar, and its thresholds are untested guesses.**
+  `shore_walkable_pct` / `shore_scrambly_pct` / `shore_steep_pct` split the
+  shoreline by the slope of the first 15 m of bank (under 20°, 20–35°, over
+  35°); `shore_median_slope` is in degrees. Good for ranking "easy to walk
+  around" vs "cliffed out"; it knows nothing about brush, boulders, bog or
+  deadfall. Trust it only where `lidar_check = 'ok'`: `'area_mismatch'` means
+  the flat patch lidar found is under half or over twice the DB acreage (a
+  drawn-down reservoir, or the pin landed on a different pond) and
+  `'no_water'` means no lake was found at the pin. `lidar_acres` and
+  `lidar_elev_ft` are the measured outline and surface; `lidar_res_m` is the
+  survey resolution (0.5 or 1). NULL = not scored (5 lakes have no lidar).
 - **Only 284 lakes appear in the Falcon guide**, so `min_hike_mi IS NULL`
   means "the book doesn't cover it", not "no trail".
 - 738 of 746 lakes have coordinates; the 8 without are all fishless.

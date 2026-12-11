@@ -72,7 +72,7 @@ def measure(lat, lng, acres_db, usgs=False):
     return {"source": source, "res_m": 1.0 if usgs else px, "acres_db": acres_db, "acres_lidar": round(acres, 1), "elev_ft": round(float(np.median(z[lake])) * 3.28084),
             **shore_stats(shore_profile(z, 1.0, lake)[2]),
             # reservoirs drawn down at flight time, or a pin that found the wrong pond
-            "check": "ok" if 0.5 < acres / max(acres_db or 0, .1) < 2 else "area_mismatch"}
+            "check": "ok" if not acres_db or 0.5 < acres / acres_db < 2 else "area_mismatch"}  # no DB acreage = nothing to contradict
 
 
 if __name__ == "__main__":
