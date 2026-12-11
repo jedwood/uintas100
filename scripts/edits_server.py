@@ -26,6 +26,7 @@ Endpoints (CORS-open, so the MacBook's own localhost:8000 app can call it):
                             photo full / thumbnail / private GPS sidecar into
                             the gitignored data/media/ (never committed)
     GET  /api/media/<id>.jpg | <id>_t.jpg
+    GET  /api/lidar/shade/<z>/<x>/<y>.jpg   lidar map tiles from data/cache/lidar/tiles/
     GET  /api/link-title?url=…  -> {title}  (the client can't fetch cross-origin)
 
 Conflict handling: every applied edit is appended to data/app_edits_log.jsonl
@@ -81,6 +82,10 @@ MEDIA_DIR = journal_store.DEFAULT_MEDIA       # --media (tests)
 
 # /api/media/<photo id><suffix>; suffix -> (max bytes, content type)
 MEDIA_PATH_RE = re.compile(r"^/api/media/(p-[a-z0-9]+-[a-z0-9]{4})(\.jpg|_t\.jpg|\.json)$")
+# Lidar map tiles rendered by scripts/lidar/tiles.py into the gitignored cache
+# (docs/lidar-plan.md). Too big for github.io, so the Mini serves them.
+LIDAR_TILES = os.path.join(REPO_ROOT, "data", "cache", "lidar", "tiles")
+LIDAR_PATH_RE = re.compile(r"^/api/lidar/(shade)/(\d{1,2})/(\d{1,7})/(\d{1,7})\.jpg$")
 MEDIA_LIMITS = {".jpg": 12 * 1024 * 1024, "_t.jpg": 12 * 1024 * 1024, ".json": 4096}
 MAX_JOURNAL_BODY = 8 * 1024 * 1024
 LINK_TITLE_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
@@ -448,6 +453,10 @@ class EditsHandler(SimpleHTTPRequestHandler):
         m = MEDIA_PATH_RE.match(parts.path)
         if m and m.group(2) != ".json":
             return self._get_media(m.group(1) + m.group(2))
+        m = LIDAR_PATH_RE.match(parts.path)
+        if m:
+            return self._send_jpeg(os.path.join(LIDAR_TILES, m.group(1), m.group(2), m.group(3), m.group(4) + ".jpg"),
+                                   "public, max-age=2592000")
         if self.path == "/api/push/public-key":
             # The VAPID application server key the PWA passes to
             # pushManager.subscribe(). Public by design; also embedded in
@@ -480,7 +489,9 @@ class EditsHandler(SimpleHTTPRequestHandler):
         return False
 
     def _get_media(self, name):
-        path = os.path.join(MEDIA_DIR, name)
+        return self._send_jpeg(os.path.join(MEDIA_DIR, name), "private, max-age=31536000, immutable")
+
+    def _send_jpeg(self, path, cache_control):
         try:
             with open(path, "rb") as f:
                 body = f.read()
@@ -490,7 +501,7 @@ class EditsHandler(SimpleHTTPRequestHandler):
         self._cors()
         self.send_header("Content-Type", "image/jpeg")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "private, max-age=31536000, immutable")
+        self.send_header("Cache-Control", cache_control)
         self.end_headers()
         self.wfile.write(body)
 

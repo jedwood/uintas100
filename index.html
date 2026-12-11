@@ -31,6 +31,12 @@
         #results-map { height: 70vh; min-height: 340px; }
         /* Interactive mini-map inside a lake's detail modal */
         #detail-map { height: 260px; width: 100%; }
+        /* Lidar relief overlay: multiplied over a topo basemap (same Leaflet pane, or
+           the blend has nothing to blend with); over satellite it is drawn plain so
+           the strength slider cross-fades photo <-> bare earth. */
+        .lidar-layer.lidar-multiply { mix-blend-mode: multiply; }
+        .lidar-opacity { background: #fff; padding: 4px 6px; line-height: 0; }
+        .lidar-opacity input { width: 110px; }
         /* Expanded lake mini-map: the wrapper goes position:fixed, pinned (by
            toggleDetailMapExpanded, which sets top/left/width/height inline) to the
            card area below the sticky header; its slot keeps the collapsed
@@ -2333,7 +2339,10 @@
                                     opts: { maxZoom: 16, crossOrigin: 'anonymous', attribution: 'USGS The National Map' } },
             'OpenTopoMap': { url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
                              opts: { maxZoom: 17, crossOrigin: 'anonymous', attribution: 'OpenTopoMap (CC-BY-SA)' } },
+            'Satellite (Esri)': { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+                                  opts: { maxZoom: 19, crossOrigin: 'anonymous', attribution: 'Esri World Imagery' } },
         };
+        const MAP_MAX_ZOOM = 20;   // past each basemap's own maxZoom its tiles are upscaled, so the 0.5 m lidar can be read up close
         let resultsMap = null, resultsMarkers = null, gpsMarker = null;
         let activeLayerName = 'USGS Topo';   // tracked via baselayerchange
 
@@ -2353,7 +2362,7 @@
             } catch (e) { /* no Cache API — nothing to evict */ }
         }
         function makeTileLayer(def) {
-            const layer = L.tileLayer(def.url, def.opts);
+            const layer = L.tileLayer(def.url, { ...def.opts, maxNativeZoom: def.opts.maxZoom, maxZoom: MAP_MAX_ZOOM });
             layer.on('tileerror', e => {
                 const img = e.tile;
                 if (!img || img.dataset.retried) return;
@@ -2362,6 +2371,57 @@
                 evictTile(url).then(() => setTimeout(() => { img.src = ''; img.src = url; }, 500));
             });
             return layer;
+        }
+        // ---- Lidar relief overlay (docs/lidar-plan.md) ----
+        // Greyscale hillshade tiles rendered from Utah's 0.5 m / 1 m lidar by
+        // scripts/lidar/tiles.py and served by the Mini (too big for github.io).
+        // Tiles viewed are kept in the persistent tile store by the service worker.
+        const LIDAR_TILE_PATH = '/api/lidar/shade/{z}/{x}/{y}.jpg';
+        const BLANK_TILE = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+        function lidarBase() {
+            const stored = localStorage.getItem('uintas-sync-url') || localStorage.getItem('uintas-sync-url-auto');
+            // an https page can't load tiles from the Mini's plain-http LAN address
+            const usable = u => u && !(location.protocol === 'https:' && u.startsWith('http:'));
+            return [syncUrl, stored].find(usable) || SYNC_FALLBACKS[1];
+        }
+        function addLidarOverlay(map, control) {
+            const lidar = L.tileLayer(lidarBase() + LIDAR_TILE_PATH, {
+                minZoom: 11, maxNativeZoom: 18, maxZoom: MAP_MAX_ZOOM, crossOrigin: 'anonymous',
+                className: 'lidar-layer lidar-multiply', errorTileUrl: BLANK_TILE,   // no tile = no lidar there
+                opacity: +(localStorage.getItem('uintas-lidar-opacity') || 0.85), attribution: 'Lidar: Utah UGRC' });
+            control.addOverlay(lidar, LIDAR_LAYER);
+            let satellite = false;
+            const blend = () => { const c = lidar.getContainer(); if (c) c.classList.toggle('lidar-multiply', !satellite); };
+            const Strength = L.Control.extend({
+                options: { position: 'topright' },
+                onAdd() {
+                    const div = L.DomUtil.create('div', 'leaflet-bar lidar-opacity');
+                    div.innerHTML = '<input type="range" min="0" max="100" step="5" aria-label="Lidar relief strength">';
+                    const input = div.firstChild;
+                    input.value = Math.round(lidar.options.opacity * 100);
+                    L.DomEvent.disableClickPropagation(div);
+                    L.DomEvent.disableScrollPropagation(div);
+                    input.addEventListener('input', () => {
+                        lidar.setOpacity(input.value / 100);
+                        localStorage.setItem('uintas-lidar-opacity', input.value / 100);
+                    });
+                    return div;
+                }
+            });
+            const strength = new Strength();
+            map.on('overlayadd', e => {
+                if (e.layer !== lidar) return;
+                map.addControl(strength); blend();
+                localStorage.setItem('uintas-lidar-on', '1');
+            });
+            map.on('overlayremove', e => {
+                if (e.layer !== lidar) return;
+                map.removeControl(strength);
+                localStorage.removeItem('uintas-lidar-on');
+            });
+            map.on('baselayerchange', e => { satellite = /^Satellite/.test(e.name); blend(); });
+            if (localStorage.getItem('uintas-lidar-on')) lidar.addTo(map);
+            return lidar;
         }
         let detailMap = null;   // the mini-map inside an open lake modal
         let gpsHeadingEl = null, headingListening = false, lastHeading = null;
@@ -2582,7 +2642,7 @@
                 layers[name] = makeTileLayer(l);
                 if (i === 0) layers[name].addTo(resultsMap);
             });
-            L.control.layers(layers, null, { position: 'topright' }).addTo(resultsMap);
+            addLidarOverlay(resultsMap, L.control.layers(layers, null, { position: 'topright' }).addTo(resultsMap));
             // Imperial-only scale bar; stays accurate under leaflet-rotate because
             // Web Mercator is conformal (scale depends on latitude, not bearing).
             L.control.scale({ imperial: true, metric: false, maxWidth: 140 }).addTo(resultsMap);
@@ -2743,7 +2803,7 @@
                 layers[name] = makeTileLayer(l);
                 if (i === 0) layers[name].addTo(detailMap);
             });
-            L.control.layers(layers, null, { position: 'topright' }).addTo(detailMap);
+            addLidarOverlay(detailMap, L.control.layers(layers, null, { position: 'topright' }).addTo(detailMap));
             L.control.scale({ imperial: true, metric: false, maxWidth: 100 }).addTo(detailMap);
 
             // Every other placed lake as the standard status-colored circle, so
@@ -2779,6 +2839,28 @@
             requestAnimationFrame(() => detailMap && detailMap.invalidateSize());
         }
         const DETAIL_LABEL_MAX = 20;
+        // Shore access from lidar (scripts/lidar/shore.py): share of the shoreline
+        // whose first 15 m of bank is walkable (<20 deg), scrambly (20-35) or steep.
+        function shoreAccessHtml(lake) {
+            const s = lake.shore;
+            if (!s) return '';
+            const seg = (pct, color) => pct > 0 ? `<div style="width:${pct}%;background:${color}"></div>` : '';
+            return `
+                <div id="shore-access" class="mt-3 pt-3 border-t border-slate-200 text-sm">
+                    <div class="flex justify-between items-baseline">
+                        <span class="font-medium">Shore access</span>
+                        <span class="text-xs text-gray-500">from ${s.res_m} m lidar</span>
+                    </div>
+                    <div class="flex h-3 rounded overflow-hidden mt-1 bg-slate-200" role="img"
+                         aria-label="${s.walkable}% walkable, ${s.scrambly}% scrambly, ${s.steep}% steep">
+                        ${seg(s.walkable, '#58d68d')}${seg(s.scrambly, '#f4c842')}${seg(s.steep, '#eb5757')}
+                    </div>
+                    <div class="text-xs text-gray-600 mt-1">
+                        ${s.walkable}% walkable · ${s.scrambly}% scrambly · ${s.steep}% steep
+                        ${s.check !== 'ok' ? ` · lidar outline is ${s.acres_lidar} acres, so this may be a different pond or a drawn-down reservoir` : ''}
+                    </div>
+                </div>`;
+        }
         // Focus-lake icon in the mini-map: a teardrop pin in the status color
         // (color keeps its meaning; the shape says "this one"). Tip sits on the
         // coordinate so it never hides a neighbor's circle.
@@ -2963,8 +3045,10 @@
         const TILE_CACHE_NAME = 'uintas-tiles';           // must match service-worker.js
         const OFFLINE_MIN_ZOOM = 6;                       // always include overview zooms (cheap)
         const OFFLINE_MAX_TILES = 30000;                  // refuse absurd downloads (~700MB+)
-        const OFFLINE_LAYERS = ['USGS Topo', 'Satellite', 'Satellite + Labels'];
-        const OFFLINE_KB_PER_TILE = { 'USGS Topo': 22, 'Satellite': 30, 'Satellite + Labels': 35 };
+        const LIDAR_LAYER = 'Lidar relief';              // the overlay, served by the Mini; its tiles go 2 zooms deeper
+        const OFFLINE_LAYERS = ['USGS Topo', 'Satellite', 'Satellite + Labels', 'Satellite (Esri)', LIDAR_LAYER];
+        const OFFLINE_KB_PER_TILE = { 'USGS Topo': 22, 'Satellite': 30, 'Satellite + Labels': 35, 'Satellite (Esri)': 25, [LIDAR_LAYER]: 14 };
+        const offlineMinZoom = layer => layer === LIDAR_LAYER ? 11 : OFFLINE_MIN_ZOOM;   // no lidar tiles below z11
         let offlineDraft = null;                          // bounds captured when the panel opens
         let offlineAbort = null;
 
@@ -2986,9 +3070,16 @@
             for (let z = minZ; z <= maxZ; z++) n += tileRange(bounds, z).count;
             return n;
         }
+        // The tile's key in the tile store. For lidar that is the host-independent
+        // key the service worker uses (tileCacheKey), not the URL it is fetched from.
         function tileUrlFor(layerName, z, x, y) {
+            if (layerName === LIDAR_LAYER) return `https://lidar.uintas.invalid/shade/${z}/${x}/${y}.jpg`;
             return MAP_LAYERS[layerName].url
                 .replace('{z}', z).replace('{x}', x).replace('{y}', y).replace('{s}', 'a');
+        }
+        function tileFetchUrl(layerName, z, x, y) {
+            if (layerName !== LIDAR_LAYER) return tileUrlFor(layerName, z, x, y);
+            return lidarBase() + LIDAR_TILE_PATH.replace('{z}', z).replace('{x}', x).replace('{y}', y);
         }
         function* areaTiles(area) {
             for (let z = area.minZ; z <= area.maxZ; z++) {
@@ -3071,10 +3162,11 @@
             const layer = document.getElementById('offline-layer').value;
             const kb = OFFLINE_KB_PER_TILE[layer] || 25;
             const sel = document.getElementById('offline-maxzoom');
-            const labels = { 13: 'Overview', 14: 'Good', 15: 'High (recommended)', 16: 'Maximum' };
+            const top = layer === LIDAR_LAYER ? 18 : 16;   // lidar's full detail is z18 (0.5 m)
+            const labels = { [top - 3]: 'Overview', [top - 2]: 'Good', [top - 1]: 'High (recommended)', [top]: 'Maximum' };
             let html = '', firstOk = null;
-            for (let maxZ = 13; maxZ <= 16; maxZ++) {
-                const n = countTiles(offlineDraft.bounds, OFFLINE_MIN_ZOOM, maxZ);
+            for (let maxZ = top - 3; maxZ <= top; maxZ++) {
+                const n = countTiles(offlineDraft.bounds, offlineMinZoom(layer), maxZ);
                 const tooBig = n > OFFLINE_MAX_TILES;
                 if (!tooBig && labels[maxZ].includes('recommended')) firstOk = maxZ;
                 html += `<option value="${maxZ}" ${tooBig ? 'disabled' : ''}>` +
@@ -3084,7 +3176,7 @@
             sel.innerHTML = html;
             // Prefer the recommended level; otherwise the deepest non-disabled one
             const opts = Array.from(sel.options).filter(o => !o.disabled);
-            sel.value = firstOk != null ? String(firstOk) : (opts.length ? opts[opts.length - 1].value : '13');
+            sel.value = firstOk != null ? String(firstOk) : (opts.length ? opts[opts.length - 1].value : String(top - 3));
         }
 
         async function startOfflineDownload() {
@@ -3094,8 +3186,8 @@
                 id: 'area-' + Date.now(),
                 name: `${layer} — ${new Date().toISOString().slice(0, 10)}`,
                 layer, bounds: offlineDraft.bounds,
-                minZ: OFFLINE_MIN_ZOOM, maxZ,
-                tiles: countTiles(offlineDraft.bounds, OFFLINE_MIN_ZOOM, maxZ),
+                minZ: offlineMinZoom(layer), maxZ,
+                tiles: countTiles(offlineDraft.bounds, offlineMinZoom(layer), maxZ),
                 bytes: 0, complete: false, date: new Date().toISOString()
             };
             // Best-effort: ask iOS/the browser never to evict this origin's storage
@@ -3114,6 +3206,7 @@
                 let resp = null;
                 try { resp = await fetch(url, { signal }); } catch (e) { if (signal.aborted) throw e; }
                 if (isGoodTileResponse(resp)) return resp;
+                if (resp && resp.status === 404) return false;   // the server has no such tile (lidar: outside coverage)
                 if (attempt === 0) await new Promise(r => setTimeout(r, 800));
             }
             return null;
@@ -3153,11 +3246,11 @@
                         const existing = await cache.match(url);
                         if (!isGoodTileResponse(existing)) {
                             if (existing) await cache.delete(url);
-                            const resp = await fetchTileForDownload(url, signal);
+                            const resp = await fetchTileForDownload(tileFetchUrl(area.layer, z, x, y), signal);
                             if (resp) {
                                 bytes += Number(resp.headers.get('content-length')) || 0;
                                 await cache.put(url, resp);
-                            } else failed++;
+                            } else if (!(resp === false && area.layer === LIDAR_LAYER)) failed++;   // lidar simply stops at the edge of coverage
                         }
                     } catch (e) { if (signal.aborted) return; failed++; }
                     done++;
@@ -3707,6 +3800,7 @@
                             ${lake.lat ? `<div><a href="https://maps.apple.com/?ll=${lake.lat},${lake.lng}&q=${encodeURIComponent(lake.name ? `${lake.name} (${lake.letter_number})` : lake.letter_number)}" target="_blank" class="inline-flex items-center gap-1 text-slate-700 underline hover:text-slate-900">📍 Open in Maps</a></div>` : ''}
                         </div>
                     </div>
+                    ${shoreAccessHtml(lake)}
                 </div>
 
                 <!-- My Record: the user-owned fields, editable in-app. Saves are

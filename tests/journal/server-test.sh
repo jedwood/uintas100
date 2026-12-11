@@ -123,5 +123,9 @@ ok "foreign origin preflight gets no Allow-Origin" '[[ "$R" != *Access-Control-A
 R=$(curl -s -D - -o /dev/null -H 'Origin: https://jedwood.github.io' $H/api/ping)
 ok "github.io origin allowed + echoed" '[[ "$R" == *"Access-Control-Allow-Origin: https://jedwood.github.io"* ]]'
 
+# --- lidar tiles: only well-formed tile paths reach the cache directory ---
+R=$(curl -s -o /dev/null -w '%{http_code}' $H/api/lidar/shade/18/999999/999999.jpg); ok "missing lidar tile -> 404" '[[ "$R" == 404 ]]'
+R=$(curl -s -o /dev/null -w '%{http_code}' --path-as-is "$H/api/lidar/shade/18/../../../../../uinta_lakes.db"); ok "lidar path traversal -> 404" '[[ "$R" == 404 ]]'
+
 echo; echo "server: passed=$pass failed=$fail"
 [[ $fail -eq 0 ]]

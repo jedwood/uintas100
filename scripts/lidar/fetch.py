@@ -14,6 +14,7 @@ CACHE = LIDAR / "dem"
 DEM_URL = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"
 PAUSE = 2.0   # seconds to wait after every real network request; the Phase 2 crawler raises this to ~60
 CHUNK = 1500  # px a side; the server 500/504s above ~1,800
+OFFLINE = False  # True = a cache miss raises LookupError instead of downloading (batch jobs run beside the crawler)
 to_utm = Transformer.from_crs(4326, 26912, always_xy=True)
 
 
@@ -21,6 +22,7 @@ def get(url, params, key, tries=4):
     """GET url?params, cached forever as CACHE/key. Retries 5xx/timeouts with backoff."""
     f = Path(CACHE) / key
     if not f.exists():
+        if OFFLINE: raise LookupError(f"not cached: {key}")
         f.parent.mkdir(parents=True, exist_ok=True)
         for attempt in range(tries):  # the USGS server 504s intermittently
             try:

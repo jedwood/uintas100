@@ -39,9 +39,10 @@ HIKE_INDEX = os.path.join(REPO, "data", "hike_index.json")
 COLLECTIONS = os.path.join(REPO, "data", "collections.json")
 JOURNAL = os.path.join(REPO, "data", "journal.json")
 TRAIL_DIST = os.path.join(CACHE_DIR, "lake_trail_distance.json")
+SHORE = os.path.join(REPO, "data", "lidar_shore.json")  # scripts/lidar/shore.py --all
 APP = "https://jedwood.github.io/uintas100/#"
 
-SOURCES = [DB, HIKE_INDEX, COLLECTIONS, JOURNAL, TRAIL_DIST, os.path.abspath(__file__)]
+SOURCES = [DB, HIKE_INDEX, COLLECTIONS, JOURNAL, TRAIL_DIST, SHORE, os.path.abspath(__file__)]
 M_PER_MI = 1609.344
 
 
@@ -169,6 +170,9 @@ def build(verbose=True):
     if os.path.exists(TRAIL_DIST):
         for r in json.load(open(TRAIL_DIST)):
             trail[r["letter_number"]] = r
+
+    # ---- lidar shore access (docs/lidar-plan.md) ------------------------
+    shore = json.load(open(SHORE)) if os.path.exists(SHORE) else {}
 
     # ---- curated collections ------------------------------------------
     colls = {}
@@ -305,6 +309,15 @@ def build(verbose=True):
             "treatment_project": csvj(list(dict.fromkeys(treat[ln]["projects"]))) if ln in treat else None,
             "treatment_restored": csvj(list(dict.fromkeys(treat[ln]["restored"]))) if ln in treat else None,
             "n_treatments": len(treat[ln]["projects"]) if ln in treat else 0,
+
+            "shore_walkable_pct": shore.get(ln, {}).get("walkable"),
+            "shore_scrambly_pct": shore.get(ln, {}).get("scrambly"),
+            "shore_steep_pct": shore.get(ln, {}).get("steep"),
+            "shore_median_slope": shore.get(ln, {}).get("median_slope"),
+            "lidar_acres": shore.get(ln, {}).get("acres_lidar"),
+            "lidar_elev_ft": shore.get(ln, {}).get("elev_ft"),
+            "lidar_res_m": shore.get(ln, {}).get("res_m"),
+            "lidar_check": shore.get(ln, {}).get("check"),
         })
 
         listed = {s_: False for s_ in cur} | {s_: True for s_ in hist}

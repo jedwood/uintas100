@@ -1,4 +1,4 @@
-const CACHE_NAME = 'uintas-v1796970062';
+const CACHE_NAME = 'uintas-v1796970726';
 
 // A version-INDEPENDENT cache used as a tiny key/value store shared between this
 // service worker and the page (the unseen-badge count, the last stocking report,
@@ -21,7 +21,11 @@ const TILE_CACHE = 'uintas-tiles';
 // a/b/c, so the SAME tile can be requested under three URLs — normalize to one
 // cache key or two-thirds of cached tiles would be invisible on re-request.
 function tileCacheKey(url) {
-    if (url.hostname === 'basemap.nationalmap.gov') return url.href;
+    if (url.hostname === 'basemap.nationalmap.gov' || url.hostname === 'server.arcgisonline.com') return url.href;
+    // Lidar relief tiles come from the Mini under whichever name reached it
+    // (olaf.local, Tailscale, a typed URL) — one key per tile, whatever the host.
+    const lidar = url.pathname.match(/^\/api\/lidar\/(\w+\/\d+\/\d+\/\d+\.jpg)$/);
+    if (lidar) return 'https://lidar.uintas.invalid/' + lidar[1];
     if (/^[abc]\.tile\.opentopomap\.org$/.test(url.hostname)) {
         return url.href.replace(url.hostname, 'a.tile.opentopomap.org');
     }
@@ -192,7 +196,9 @@ async function handleFetch(request) {
         // never be answered from cache — pass it straight to the network. This
         // also covers POSTs, which the cache can't hold anyway.
         const reqUrl = new URL(request.url);
-        if (request.method !== 'GET' || reqUrl.pathname.startsWith('/api/') || reqUrl.port === '8802') {
+        // Lidar tiles live under the sync server's /api/ but are map tiles: cache-first.
+        const isLidarTile = request.method === 'GET' && reqUrl.pathname.startsWith('/api/lidar/');
+        if (!isLidarTile && (request.method !== 'GET' || reqUrl.pathname.startsWith('/api/') || reqUrl.port === '8802')) {
             return fetch(request);
         }
 

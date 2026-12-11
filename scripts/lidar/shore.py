@@ -5,6 +5,7 @@
 
     uv run scripts/lidar/shore.py G-15 A-29     # JSON records for these lakes, from UGRC tiles
     uv run scripts/lidar/shore.py --usgs G-15   # same from the USGS 1 m ImageServer (north/west slopes only)
+    uv run scripts/lidar/shore.py --all         # every lake -> data/lidar_shore.json, from cached tiles only
 
 Lakes are hydro-flattened in the DEM, so the lake = the flat patch at/near the lake pin; each
 shoreline pixel is scored by the 75th-pct slope of the 15 m of land behind it.
@@ -66,12 +67,12 @@ def measure(lat, lng, acres_db, usgs=False):
             z = z[:z.shape[0] // 2 * 2, :z.shape[1] // 2 * 2].reshape(z.shape[0] // 2, 2, z.shape[1] // 2, 2).mean((1, 3))
         assert px in (0.5, 1.0), px
     lake = lake_mask(z, 1.0, z.shape[0] // 2, z.shape[1] // 2)
-    if lake is None: return None
+    if lake is None: return {"source": source, "check": "no_water"}  # pin misplaced, or a pond too small/shallow to be flattened
     acres = float(lake.sum()) / 4047
-    return {"source": source, "acres_db": acres_db, "acres_lidar": round(acres, 1), "elev_ft": round(float(np.median(z[lake])) * 3.28084),
+    return {"source": source, "res_m": 1.0 if usgs else px, "acres_db": acres_db, "acres_lidar": round(acres, 1), "elev_ft": round(float(np.median(z[lake])) * 3.28084),
             **shore_stats(shore_profile(z, 1.0, lake)[2]),
             # reservoirs drawn down at flight time, or a pin that found the wrong pond
-            "area_check": "ok" if 0.5 < acres / max(acres_db or 0, .1) < 2 else "mismatch"}
+            "check": "ok" if 0.5 < acres / max(acres_db or 0, .1) < 2 else "area_mismatch"}
 
 
 if __name__ == "__main__":
@@ -79,6 +80,23 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     import lakes as lake_search  # scripts/lakes.py
     conn, usgs = lake_search.connect(), "--usgs" in sys.argv
+    if "--all" in sys.argv:
+        fetch.OFFLINE = True  # never race the crawler for a tile; lakes whose tiles aren't down yet are retried next run
+        path = Path(__file__).resolve().parents[2] / "data" / "lidar_shore.json"
+        out = json.load(open(path)) if path.exists() else {}
+        waiting = 0
+        for d, lat, lng, acres in conn.execute("SELECT designation, lat, lng, size_acres FROM lake_search "
+                                               "WHERE lat IS NOT NULL ORDER BY designation").fetchall():
+            if d in out and "--redo" not in sys.argv: continue
+            try:
+                r = measure(lat, lng, float(acres or 0))
+            except LookupError:
+                waiting += 1; continue
+            if r: r.pop("acres_db", None); out[d] = r
+            print(d, r, flush=True)
+        path.write_text(json.dumps(dict(sorted(out.items())), indent=0) + "\n")
+        print(f"{len(out)} lakes scored, {waiting} waiting for tiles")
+        sys.exit()
     out = {}
     for d in sys.argv[1:]:
         if d.startswith("--"): continue

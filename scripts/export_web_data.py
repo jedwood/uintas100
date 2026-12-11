@@ -149,6 +149,10 @@ def export():
     verified = {"confirmed", "manual"}
     js_urls = junesucker_urls()
 
+    shore_path = REPO_ROOT / "data" / "lidar_shore.json"
+    shore = {k: v for k, v in (json.loads(shore_path.read_text()) if shore_path.exists() else {}).items()
+             if "walkable" in v}
+
     lakes = []
     for row in conn.execute(
         """SELECT id, letter_number, name, drainage, size_acres, max_depth_ft,
@@ -190,6 +194,8 @@ def export():
                 "photos": photos_by_lake.get(row["id"], []),
                 "dwr_summary": summary_by_lake.get(row["id"]),
                 "dwr_gillnet": gillnet_by_lake.get(row["id"], []),
+                # lidar shore access (scripts/lidar/shore.py --all); absent = no lidar / no water found
+                "shore": shore.get(row["letter_number"]),
             }
         )
 

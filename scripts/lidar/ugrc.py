@@ -1,5 +1,5 @@
 # /// script
-# dependencies = ["numpy", "pillow", "pyproj"]
+# dependencies = ["numpy", "scipy", "pillow", "pyproj"]
 # ///
 """Utah UGRC lidar DEM tiles: static 1 km zips, mostly 0.5 m, covering BOTH slopes of the Uintas.
 
@@ -9,7 +9,7 @@
 USGS withholds the south slope (docs/lidar-plan.md); UGRC serves all of it. Tiles are UTM 12N,
 km-aligned, float32 metres. Index -> data/cache/lidar/ugrc_tiles.json, zips -> data/cache/lidar/ugrc/.
 """
-import io, json, os, sys, urllib.parse, urllib.request, zipfile
+import functools, io, json, os, sys, urllib.parse, urllib.request, zipfile
 from collections import Counter
 from pathlib import Path
 import numpy as np
@@ -70,15 +70,27 @@ def cache_key(url):
     return "../ugrc/" + url.split("/lidar/", 1)[1].replace("/", "__")
 
 
-def tile(url):
-    """One tile as float32 metres (row 0 = north), nodata -> nan. Zip cached forever."""
+@functools.lru_cache(maxsize=12)  # ~16 MB each; neighbouring windows share tiles. Callers must not write into the result
+def tile(url, x0, y0, side):
+    """The tile whose SW corner is (x0, y0), as a full side x side m float32 array (row 0 = north), nodata -> nan.
+
+    Tiles at a project's edge are cropped files, so the raster is placed by its own GeoTIFF origin.
+    """
     raw = fetch.get(url, {}, cache_key(url))
     zf = zipfile.ZipFile(io.BytesIO(raw))
     name = next(n for n in zf.namelist() if n.lower().endswith((".tif", ".img")))
     # shortcut: PIL reads the GeoTIFFs but not the two 2018 Uintah/Heber projects' ERDAS .img; add GDAL if a lake needs them
-    z = np.array(Image.open(io.BytesIO(zf.read(name))), dtype=np.float32)
+    im = Image.open(io.BytesIO(zf.read(name)))
+    z = np.array(im, dtype=np.float32)
     z[z < -1000] = np.nan  # GDAL_NODATA -999999
-    return z
+    px, (_, _, _, ux, uy, _) = im.tag_v2[33550][0], im.tag_v2[33922]  # ModelPixelScale, ModelTiepoint (upper-left corner)
+    n = round(side / px)
+    if z.shape == (n, n) and round(ux) == x0 and round(uy) == y0 + side: return z
+    full = np.full((n, n), np.nan, np.float32)
+    r, c = round((y0 + side - uy) / px), round((ux - x0) / px)
+    assert r >= 0 and c >= 0 and r + z.shape[0] <= n and c + z.shape[1] <= n, f"{url}: raster outside its index cell"
+    full[r:r + z.shape[0], c:c + z.shape[1]] = z
+    return full
 
 
 def dem(bbox, project=None):
@@ -91,7 +103,7 @@ def dem(bbox, project=None):
     for ty in range(int(bbox[1] // side * side), int(bbox[3]), side):
         for tx in range(int(bbox[0] // side * side), int(bbox[2]), side):
             if (tx, ty) not in t: continue
-            z = tile(t[(tx, ty)][0])
+            z = tile(t[(tx, ty)][0], tx, ty, side)
             if out is None:
                 px = side / z.shape[0]
                 out = np.full((round((bbox[3] - bbox[1]) / px), round((bbox[2] - bbox[0]) / px)), np.nan, np.float32)
@@ -103,6 +115,36 @@ def dem(bbox, project=None):
             out[r0:r1, c0:c1] = z[tr:tr + r1 - r0, tc:tc + c1 - c0]
     assert out is not None, f"no {project} tile inside {bbox}"
     return out, px
+
+
+def mosaic(bbox, px=0.5):
+    """bbox (whole UTM metres) at `px` m from the best project per pixel; other resolutions are resampled.
+
+    nan where nobody has data. Unlike dem(), this crosses project boundaries - it's what the tile renderer uses.
+    """
+    from scipy import ndimage
+    H, W = round((bbox[3] - bbox[1]) / px), round((bbox[2] - bbox[0]) / px)
+    out = np.full((H, W), np.nan, np.float32)
+    for name in sorted(tiles(), key=_rank):  # best first; worse projects only fill what's still empty
+        cells = tiles()[name]
+        side = next(iter(cells.values()))[1]
+        for ty in range(int(bbox[1] // side * side), int(bbox[3]), side):
+            for tx in range(int(bbox[0] // side * side), int(bbox[2]), side):
+                if (tx, ty) not in cells: continue
+                c0, c1 = max(round((tx - bbox[0]) / px), 0), min(round((tx + side - bbox[0]) / px), W)
+                r0, r1 = max(round((bbox[3] - ty - side) / px), 0), min(round((bbox[3] - ty) / px), H)
+                hole = np.isnan(out[r0:r1, c0:c1])
+                if not hole.any(): continue
+                z = tile(cells[(tx, ty)][0], tx, ty, side)
+                tpx = side / z.shape[0]
+                if tpx > px:    # 1 m -> 0.5 m: bilinear, pixel-area aligned
+                    z = ndimage.zoom(z, round(tpx / px), order=1, mode="nearest", grid_mode=True)
+                elif tpx < px:  # 0.5 m -> 1 m: block mean
+                    k = round(px / tpx)
+                    z = z.reshape(z.shape[0] // k, k, z.shape[1] // k, k).mean((1, 3))
+                tc, tr = round((bbox[0] - tx) / px) + c0, round((ty + side - bbox[3]) / px) + r0
+                out[r0:r1, c0:c1][hole] = z[tr:tr + r1 - r0, tc:tc + c1 - c0][hole]
+    return out
 
 
 if __name__ == "__main__":
