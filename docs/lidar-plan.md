@@ -258,6 +258,8 @@ field trip.
     **Decision: z18 everywhere** (not just where the data is 0.5 m) to keep one code path. Greyscale JPEG q72 in
     `data/cache/lidar/tiles/shade/{z}/{x}/{y}.jpg`; `blocks/` holds done-markers, delete one to re-render it.
     Re-render is local and resumable. Loose files, no PMTiles: the Mini serves them straight from disk.
+    Full run 2026-12-11: 2,377 blocks, 573,920 z18 tiles, ~767,000 tiles in all, 6.8 GB, about 30 minutes on
+    6 cores. The z11 overview shows a few hairline gaps where surveys don't quite meet.
   - **Serving**: `scripts/edits_server.py` `GET /api/lidar/shade/{z}/{x}/{y}.jpg` (30-day cache header). The
     LaunchAgent was restarted 2026-12-11 so it is live at `http://olaf.local:8802` and
     `https://olaf.tail89dcea.ts.net:8443`.
