@@ -156,6 +156,8 @@ def export():
     # lidar inlets / outlet / flat ground / off-trail route (scripts/lidar/terrain.py --all)
     terrain_path = REPO_ROOT / "data" / "lidar_terrain.json"
     terrain = json.loads(terrain_path.read_text()) if terrain_path.exists() else {}
+    ice_path = REPO_ROOT / "data" / "lake_iceoff.json"  # scripts/lidar/ice.py --summarize
+    iceoff = json.loads(ice_path.read_text()) if ice_path.exists() else {}
     ponds_path = REPO_ROOT / "data" / "lidar_ponds.json"  # unlettered water: [[lat, lng, acres, elev_ft], ...]
     ponds = json.loads(ponds_path.read_text()) if ponds_path.exists() else []
     nxt = {d: [score, why] for d, score, why in lake_search.connect().execute(
@@ -205,6 +207,7 @@ def export():
                 # lidar shore access (scripts/lidar/shore.py --all); absent = no lidar / no water found
                 "shore": shore.get(row["letter_number"]),
                 "terrain": terrain.get(row["letter_number"]),
+                "iceoff": iceoff.get(row["letter_number"]),
                 # [score 0-100, reasons] for fishable lakes Jed hasn't fished (lakes.rank_next)
                 "next": nxt.get(row["letter_number"]),
             }

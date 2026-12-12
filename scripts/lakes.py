@@ -41,9 +41,10 @@ JOURNAL = os.path.join(REPO, "data", "journal.json")
 TRAIL_DIST = os.path.join(CACHE_DIR, "lake_trail_distance.json")
 SHORE = os.path.join(REPO, "data", "lidar_shore.json")  # scripts/lidar/shore.py --all
 TERRAIN = os.path.join(REPO, "data", "lidar_terrain.json")  # scripts/lidar/terrain.py --all
+ICEOFF = os.path.join(REPO, "data", "lake_iceoff.json")  # scripts/lidar/ice.py --summarize
 APP = "https://jedwood.github.io/uintas100/#"
 
-SOURCES = [DB, HIKE_INDEX, COLLECTIONS, JOURNAL, TRAIL_DIST, SHORE, TERRAIN, os.path.abspath(__file__)]
+SOURCES = [DB, HIKE_INDEX, COLLECTIONS, JOURNAL, TRAIL_DIST, SHORE, TERRAIN, ICEOFF, os.path.abspath(__file__)]
 M_PER_MI = 1609.344
 
 
@@ -175,6 +176,7 @@ def build(verbose=True):
     # ---- lidar shore access (docs/lidar-plan.md) ------------------------
     shore = json.load(open(SHORE)) if os.path.exists(SHORE) else {}
     terrain = json.load(open(TERRAIN)) if os.path.exists(TERRAIN) else {}
+    iceoff = json.load(open(ICEOFF)) if os.path.exists(ICEOFF) else {}
 
     # ---- curated collections ------------------------------------------
     colls = {}
@@ -331,6 +333,14 @@ def build(verbose=True):
             "inlet_acres_max": max((i[3] for i in terrain.get(ln, {}).get("inlets", [])), default=None),
             "outlet_side": (terrain.get(ln, {}).get("outlet") or [None] * 3)[2],
             "flat_spots": len(terrain[ln]["flats"]) if ln in terrain else None,
+
+            # ice-off from Sentinel-2 since 2017 (scripts/lidar/ice.py): median day of year and the range seen
+            "iceoff_doy": iceoff.get(ln, {}).get("doy"),
+            "iceoff_typical": iceoff.get(ln, {}).get("typical"),
+            "iceoff_earliest": iceoff.get(ln, {}).get("earliest"),
+            "iceoff_latest": iceoff.get(ln, {}).get("latest"),
+            "iceoff_years": len(iceoff[ln]["years"]) if ln in iceoff else None,
+            "iceoff_snotel": (iceoff.get(ln, {}).get("snotel") or [None])[0],
         })
 
         listed = {s_: False for s_ in cur} | {s_: True for s_ in hist}

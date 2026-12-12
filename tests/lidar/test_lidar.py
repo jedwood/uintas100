@@ -219,6 +219,20 @@ def test_terrain_ponds():
     assert len(got) == 1 and abs(got[0][2] - np.pi * 900 / 4047) < .05, got
 
 
+def test_ice_off_and_melt_out():
+    import ice
+    ob = lambda date, open_, ice_, cloud=0: {"date": date, "open": open_, "ice": ice_, "cloud": cloud}
+    frozen, clear, cloudy = ob("2023-05-30", 0, 1), ob("2023-06-15", 1, 0), ob("2023-06-09", 1, 0, .9)
+    assert ice.ice_off([frozen, cloudy, clear]) == (158, 8), ice.ice_off([frozen, cloudy, clear])  # the cloudy look doesn't count
+    assert ice.ice_off([clear, ob("2023-07-01", 1, 0)]) is None            # never seen frozen
+    assert ice.ice_off([frozen, ob("2023-07-20", 1, 0)]) is None           # 51 days between looks says nothing
+    assert ice.ice_off([frozen, ob("2023-06-04", .5, .5), clear]) == (158, 8)  # half-and-half is neither
+    assert ice.ice_off([ob("2023-05-01", 1, 0), frozen, clear]) == (158, 8)    # an early thaw then refreeze: the last ice counts
+    assert ice.melt_out([[1, 5], [60, 12], [120, 6], [150, 0], [151, 0]]) == 150
+    assert ice.melt_out([[1, 0], [30, 3], [60, 12], [140, .1], [155, 0]]) == 155  # the zero before the peak isn't melt-out
+    assert ice.melt_out([[1, .5], [40, 1]]) is None                               # no real snowpack
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

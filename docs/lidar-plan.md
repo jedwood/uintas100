@@ -314,3 +314,11 @@ field trip.
   `export_web_data.py` now imports `lakes.py` for it. Every number here is a first-guess model: the inlet
   threshold (5 acres), the flat-ground test, the walking-speed model and the score weights all want Jed's
   eye against lakes he knows.
+- **2026-12-11, ice-off history**: `scripts/lidar/ice.py` reads Sentinel-2 L2A (Earth Search STAC, public COGs, no
+  account) inside the lidar lake outlines: `--cells` (664 lakes with 4+ clean 10 m cells), `--fetch 2017 2026`
+  (2,772 passes, Apr 20 - Aug 10, ~2 h, resumable; per-lake medians in gitignored `data/cache/ice/`), `--snotel`
+  (daily SWE for the 28 Uinta stations), `--summarize` → `data/lake_iceoff.json` (655 lakes). Per-year date =
+  midpoint of last clear ice and first clear open water, median ±8 days. Yearly medians track the snow record
+  (2019 latest, 2018 and 2026 earliest). Each lake carries its lag behind the nearest station's melt-out, which is
+  the hook for a live spring forecast and push ("--fetch <this year>" + "--summarize" on a schedule); not built.
+  Thresholds (`OPEN_NIR`, `ICE_NIR`, `CLOUD_SWIR`) are eyeballed, not validated against a thaw Jed has seen.

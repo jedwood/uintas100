@@ -114,6 +114,13 @@ trip_count > 0`. A trip's full text is in the journal file, not the cache.
   (`inlet_acres_max` is the biggest, a lower bound because catchments stop 1 km out);
   `outlet_side` is a compass point. `flat_spots` (0–3) counts flat ground at least
   200 ft from water within a quarter mile.
+- **`iceoff_*` is when the lake's ice goes out, from Sentinel-2 passes since 2017**
+  (`scripts/lidar/ice.py`). `iceoff_typical` / `iceoff_earliest` / `iceoff_latest` are
+  dates like "Jun 11"; sort on `iceoff_doy` (day of year). Each year's date is the midpoint
+  between the last clear look at ice and the first at open water, typically ±8 days because
+  of cloud. `iceoff_years` is how many seasons gave a date (3–10); `iceoff_snotel` is the
+  snow station whose melt-out it is tied to. NULL for lakes too small to read from orbit
+  (under four 10 m cells) or with fewer than three dated seasons.
 - **`next_score` (0–100) and `next_why` rank unfished fishable lakes** (`rank_next` in
   `scripts/lakes.py`; the app's "Where next"): fish at prime size (40), low pressure (25),
   walkable shore (15), other unfished lakes within 1.5 mi (20). NULL for lakes Jed has
