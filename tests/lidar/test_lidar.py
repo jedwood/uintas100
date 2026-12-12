@@ -169,6 +169,56 @@ def test_coverage_point_in_polygon():
     assert got == [{"designation": "IN", "lat": 40.5, "lng": -110.5, "workunit": "W1"}], got
 
 
+def test_terrain_drainage_flats_route():
+    import terrain
+    # a south-tilted plane with a V valley down the middle and a flat lake in it: water comes in from the N, leaves S
+    y, x = np.mgrid[0:200, 0:200]
+    z = (3000 + (200 - y) * .05 + np.abs(x - 100) * .1).astype(np.float32)
+    lake = np.hypot(x - 100, y - 100) < 20
+    z[lake] = z[lake].min()
+    outlet, inlets = terrain.drainage(z, lake, 4)
+    assert outlet[0] > 110 and abs(outlet[1] - 100) < 8, outlet
+    assert inlets and inlets[0][0] < 90 and abs(inlets[0][1] - 100) < 8, inlets
+    assert inlets[0][2] > 100 * 80 * 16 * .5, inlets  # most of the valley above the lake drains through it
+
+    # flat spots: a level bench 150 m from a pond qualifies, the 12 degree hillside doesn't, nor anything < 200 ft out
+    y, x = np.mgrid[0:400, 0:400]
+    z = (3000 + np.maximum(np.hypot(x - 200, y - 200) - 40, 0) * np.tan(np.radians(12))).astype(np.float32)
+    bench = (abs(x - 350) < 15) & (abs(y - 200) < 15)
+    z[bench] = z[200, 350]
+    water = np.hypot(x - 200, y - 200) < 40
+    got = terrain.flats(z, water, water)
+    assert len(got) == 1 and abs(got[0][0] - 200) < 12 and abs(got[0][1] - 350) < 12, got
+
+    # route: a cliff band with one gap; the path must go through the gap, and uphill costs more than down
+    z = np.zeros((60, 60), np.float32); rough = np.full((60, 60), 3., np.float32)
+    rough[30, :] = 60; rough[30, 50] = 3
+    src = np.zeros((60, 60), bool); src[5, 10] = True
+    dst = np.zeros((60, 60), bool); dst[55, 10] = True
+    secs, path = terrain.route(z, rough, 4, src, dst, np.zeros((60, 60), bool))
+    assert path[0] == (5, 10) and path[-1] == (55, 10) and (30, 50) in path, path
+    ramp = np.tile(np.arange(60, dtype=np.float32)[:, None] * 2, (1, 60))  # rises 2 m per 4 m cell going down the array
+    up = terrain.route(ramp, np.full((60, 60), 3., np.float32), 4, src, dst, np.zeros((60, 60), bool))[0]
+    down = terrain.route(ramp, np.full((60, 60), 3., np.float32), 4, dst, src, np.zeros((60, 60), bool))[0]
+    assert up > down * 1.2, (up, down)
+
+
+def test_terrain_ponds():
+    import terrain
+    # two ponds in one window: the one with a lake pin is skipped, the other is reported
+    y, x = np.mgrid[0:5000, 0:5000]
+    z = (3000 + x * .02 + y * .02).astype(np.float32)
+    for cx, cy in ((1500, 1500), (3000, 3000)):
+        m = np.hypot(x - cx, y - cy) < 30
+        z[m] = z[cy, cx]
+    old, terrain.ugrc.mosaic = terrain.ugrc.mosaic, lambda bbox, px: z
+    try:
+        got = terrain.ponds_in((400000, 4500000, [(400000 - 500 + 1500, 4500000 + 4500 - 1500)]))
+    finally:
+        terrain.ugrc.mosaic = old
+    assert len(got) == 1 and abs(got[0][2] - np.pi * 900 / 4047) < .05, got
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

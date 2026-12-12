@@ -19,6 +19,7 @@ import sqlite3
 from pathlib import Path
 
 import journal_store
+import lakes as lake_search  # the flattened view: owns the "where next" score
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = REPO_ROOT / "uinta_lakes.db"
@@ -152,6 +153,13 @@ def export():
     shore_path = REPO_ROOT / "data" / "lidar_shore.json"
     shore = {k: v for k, v in (json.loads(shore_path.read_text()) if shore_path.exists() else {}).items()
              if "walkable" in v}
+    # lidar inlets / outlet / flat ground / off-trail route (scripts/lidar/terrain.py --all)
+    terrain_path = REPO_ROOT / "data" / "lidar_terrain.json"
+    terrain = json.loads(terrain_path.read_text()) if terrain_path.exists() else {}
+    ponds_path = REPO_ROOT / "data" / "lidar_ponds.json"  # unlettered water: [[lat, lng, acres, elev_ft], ...]
+    ponds = json.loads(ponds_path.read_text()) if ponds_path.exists() else []
+    nxt = {d: [score, why] for d, score, why in lake_search.connect().execute(
+        "SELECT designation, next_score, next_why FROM lake_search WHERE next_score IS NOT NULL")}
 
     lakes = []
     for row in conn.execute(
@@ -196,6 +204,9 @@ def export():
                 "dwr_gillnet": gillnet_by_lake.get(row["id"], []),
                 # lidar shore access (scripts/lidar/shore.py --all); absent = no lidar / no water found
                 "shore": shore.get(row["letter_number"]),
+                "terrain": terrain.get(row["letter_number"]),
+                # [score 0-100, reasons] for fishable lakes Jed hasn't fished (lakes.rank_next)
+                "next": nxt.get(row["letter_number"]),
             }
         )
 
@@ -285,7 +296,8 @@ def export():
     journal = journal_store.public_view(journal_store.load(JOURNAL_PATH), known)
 
     data = {"lakes": lakes, "drainages": drainages, "trailheads": trailheads,
-            "hikes": hikes, "collections": collections, "journal": journal}
+            "hikes": hikes, "collections": collections, "journal": journal,
+            "ponds": ponds}
     OUTPUT_PATH.write_text(
         json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     )

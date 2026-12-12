@@ -1025,6 +1025,7 @@
         let collectionsData = [];
         let collectionsByLake = new Map();   // letter_number -> [{key,label,note}]
         const MISSION_GOAL = 100;
+        let pondsData = [];   // unlettered water found in the lidar: [lat, lng, acres, elev_ft]
         const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
         // One place for "what does this lake's status look like": the emoji
@@ -1202,6 +1203,7 @@
             trailheadsData = data.trailheads || [];
             hikesData = data.hikes || [];
             collectionsData = data.collections || [];
+            pondsData = data.ponds || [];
             collectionsByLake = new Map();
             collectionsData.forEach(c => c.lakes.forEach(({ letter_number, note }) => {
                 if (!collectionsByLake.has(letter_number)) collectionsByLake.set(letter_number, []);
@@ -1438,7 +1440,15 @@
                     <span class="flex-1 text-left text-gray-800">${b.emoji} ${b.label}</span>
                     <span class="text-gray-500 tabular-nums">${n}</span>
                 </button>`;
-            }).join('');
+            }).join('') + [['next', '🧭 Where next'], ['progress', '📊 Progress']].map(([act, label]) => `
+                <button type="button" data-act="${act}"
+                        class="w-full px-3 py-2 text-left text-gray-800 hover:bg-slate-50 transition-colors border-t border-slate-200">${label}</button>`).join('');
+            menu.querySelectorAll('button[data-act]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    toggleMissionMenu(false);
+                    (btn.dataset.act === 'next' ? showWhereNext : showProgress)();
+                });
+            });
             menu.querySelectorAll('button[data-bucket]').forEach(btn => {
                 btn.addEventListener('click', () => {
                     toggleMissionMenu(false);
@@ -1456,6 +1466,38 @@
             if (!b) return;
             const matches = lakes.filter(b.match);
             setResults(matches, { title: `${b.emoji} ${b.label} (${matches.length})`, showDrainage: true });
+        }
+
+        // "Where next": unfished lakes by lake.next = [score, reasons] (scripts/lakes.py rank_next).
+        function showWhereNext() {
+            const top = lakes.filter(l => l.next && !l.status).sort((a, b) => b.next[0] - a.next[0]).slice(0, 40);
+            setResults(top, { title: '🧭 Where next', showDrainage: true, showNext: true,
+                leadHtml: '<p class="text-sm text-gray-600 mb-2">Unfished lakes ranked by fish at prime size, low pressure, a walkable shore, and other new lakes close by.</p>' });
+        }
+        // Progress toward the 100: caught lakes by drainage, by species they hold, and by year of first trip.
+        function showProgress() {
+            const caught = lakes.filter(l => l.status === 'CAUGHT');
+            const fishable = lakes.filter(l => !l.no_fish && !l.probably_no_fish);
+            const species = l => (l.fish_species || '').split(/[,;&]/).map(x => x.trim()).filter(x => x && !x.endsWith('*'));
+            const tally = (list, keys) => list.reduce((m, l) => (keys(l).forEach(k => m.set(k, (m.get(k) || 0) + 1)), m), new Map());
+            const bars = (title, got, of) => `
+                <h4 class="font-medium mt-3 mb-1">${title}</h4>
+                ${[...of.keys()].sort((a, b) => (got.get(b) || 0) - (got.get(a) || 0) || String(a).localeCompare(String(b))).map(k => `
+                    <div class="flex items-center gap-2 text-sm">
+                        <span style="width:8.5rem;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(String(k))}</span>
+                        <div class="flex-1 bg-slate-200 rounded-full h-2"><div class="bg-slate-700 h-2 rounded-full" style="width:${100 * (got.get(k) || 0) / of.get(k)}%"></div></div>
+                        <span class="text-right text-gray-600" style="width:4rem;flex:none;font-variant-numeric:tabular-nums">${got.get(k) || 0} / ${of.get(k)}</span>
+                    </div>`).join('')}`;
+            const drain = l => [(l.drainage || 'Unknown').replace(' Drainage', '')];
+            const year = l => [((tripsByLake.get(l.letter_number) || []).filter(t => !t.planned && t.date).map(t => t.date.slice(0, 4)).sort()[0]) || 'No dated trip'];
+            const years = tally(caught, year);
+            setResults(caught, { title: `🎣 Caught (${caught.length})`, showDrainage: true, leadHtml: `
+                <div class="mb-4">
+                    <p class="text-sm text-gray-600">${caught.length} of ${MISSION_GOAL} caught, ${Math.max(0, MISSION_GOAL - caught.length)} to go.</p>
+                    ${bars('By drainage (caught / fishable)', tally(caught, drain), tally(fishable, drain))}
+                    ${bars('By species the lake holds', tally(caught, species), tally(fishable, species))}
+                    ${bars('By year of first trip', years, new Map([...years].map(([k]) => [k, caught.length])))}
+                </div>` });
         }
 
         // Compute header subtitle, About-page fun facts, stocking totals, and
@@ -2232,6 +2274,7 @@
                 <div class="font-medium text-lg">${lakeTitle(lake)}</div>
                 <div class="text-sm text-gray-600 mt-1">${details}</div>
                 ${collectionNoteHtml(lake)}
+                ${view.showNext && lake.next ? `<div class="text-sm text-slate-700 mt-1">🧭 ${lake.next[0]} · ${escHtml(lake.next[1])}</div>` : ''}
             </div>
             `;
         }
@@ -2252,7 +2295,8 @@
             fitToken: 0
         };
 
-        function setResults(results, { title = '', showDrainage = false, leadHtml = '', fromFilters = false, scroll = true, noteCollection = null, drainage = null } = {}) {
+        function setResults(results, { title = '', showDrainage = false, leadHtml = '', fromFilters = false, scroll = true, noteCollection = null, drainage = null, showNext = false } = {}) {
+            view.showNext = showNext;
             view.fitToken++;
             view.drainage = drainage;
             view.noteCollection = noteCollection;
@@ -2485,7 +2529,46 @@
             if (localStorage.getItem('uintas-lidar-on')) lidar.addTo(map);
             if (localStorage.getItem('uintas-slope-on')) slope.addTo(map);
             if (localStorage.getItem('uintas-shore-on')) shore.addTo(map);
+            // Vector overlays from scripts/lidar/terrain.py, drawn only for what is in view once zoomed in.
+            // Terrain is on unless switched off; ponds are off unless switched on.
+            const inView = (name, key, on, minZoom, draw) => {
+                const group = L.layerGroup();
+                // deferred: during the map's 'load' the vector renderer may still be queued behind us
+                const redraw = () => setTimeout(() => {
+                    group.clearLayers();
+                    if (!map._loaded || !map.hasLayer(group) || map.getZoom() < minZoom) return;
+                    draw(group, map.getBounds().pad(0.1));
+                });
+                control.addOverlay(group, name);
+                map.on('moveend', redraw);
+                map.on('overlayadd', e => { if (e.layer === group) { localStorage.setItem(key, '1'); redraw(); } });
+                map.on('overlayremove', e => { if (e.layer === group) localStorage.setItem(key, '0'); });
+                if ((localStorage.getItem(key) || on) === '1') group.addTo(map);
+            };
+            inView('Inlets · camps · routes', 'uintas-terrain-on', '1', 13, (group, box) =>
+                lakes.forEach(l => { if (l.terrain && l.lat != null && box.contains([l.lat, l.lng])) drawTerrain(l, group); }));
+            inView('Unlettered ponds', 'uintas-ponds-on', '0', 12, (group, box) =>
+                pondsData.forEach(([lat, lng, acres, elev]) => {
+                    if (!box.contains([lat, lng])) return;
+                    L.circleMarker([lat, lng], { radius: 5, color: '#0e7490', weight: 2, fillColor: '#fff', fillOpacity: 0.8 })
+                        .bindPopup(`Unlettered pond<br>${acres} acres · ${elev.toLocaleString()} ft<br>${lat}, ${lng}`).addTo(group);
+                }));
             return lidar;
+        }
+        // One lake's lidar terrain on a map: the modelled walk in, where water enters and leaves, flat ground.
+        function drawTerrain(lake, group) {
+            const t = lake.terrain, tip = { direction: 'top', className: 'pin-label' };
+            const dot = (ll, fill, text) => L.circleMarker(ll.slice(0, 2), { radius: 5, color: '#1d4ed8', weight: 2, fillColor: fill, fillOpacity: 1 })
+                .bindTooltip(text, tip).addTo(group);
+            if (t.route && t.route.m >= 100) {
+                L.polyline(t.route.line, { color: '#c2410c', weight: 3, dashArray: '6 6' })
+                    .bindTooltip(`~${t.route.min} min from ${escHtml(t.route.from)}`, { sticky: true, className: 'pin-label' }).addTo(group);
+            }
+            t.inlets.forEach(i => dot(i, '#3b82f6', `Inlet · drains ${i[3]}+ acres`));
+            if (t.outlet) dot(t.outlet, '#fff', 'Outlet');
+            t.flats.forEach(f => L.marker(f.slice(0, 2), { keyboard: false,
+                    icon: L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9], html: '<div style="font-size:13px;line-height:18px">⛺</div>' }) })
+                .bindTooltip(`Flat ground · ${f[2]} ft from shore`, tip).addTo(group));
         }
         let detailMap = null;   // the mini-map inside an open lake modal
         let gpsHeadingEl = null, headingListening = false, lastHeading = null;
@@ -2923,6 +3006,28 @@
                         ${s.walkable}% walkable · ${s.scrambly}% scrambly · ${s.steep}% steep
                         ${s.check !== 'ok' ? ` · lidar outline is ${s.acres_lidar} acres, so this may be a different pond or a drawn-down reservoir` : ''}
                     </div>
+                </div>`;
+        }
+        // Lidar terrain (scripts/lidar/terrain.py): the walk in from the nearest mapped trail or road,
+        // where water enters and leaves, and flat ground a legal distance from the water.
+        function terrainHtml(lake) {
+            const t = lake.terrain;
+            if (!t) return '';
+            const r = t.route, big = t.inlets[0];
+            const rows = [];
+            if (r) rows.push(['Getting there', r.m < 100
+                ? `${escHtml(r.from)} reaches the shore`
+                : `~${r.min} min off-trail from ${escHtml(r.from)} · ${(r.m / 1609.344).toFixed(1)} mi · +${r.gain_ft} ft · steepest ground ${r.max_slope}°`]);
+            rows.push(['Water', [t.outlet ? `outlet on the ${t.outlet[2]} shore` : '',
+                big ? `${t.inlets.length} inlet${t.inlets.length > 1 ? 's' : ''} (biggest on the ${big[2]}, drains ${big[3]}+ acres)` : 'no inlet stream found']
+                .filter(Boolean).join(' · ')]);
+            rows.push(['Flat ground', t.flats.length
+                ? `${t.flats.length} spot${t.flats.length > 1 ? 's' : ''} 200+ ft from water, nearest ${Math.min(...t.flats.map(f => f[2]))} ft from shore`
+                : 'none found within a quarter mile']);
+            return `
+                <div id="lake-terrain" class="mt-3 pt-3 border-t border-slate-200 text-sm">
+                    ${rows.map(([k, v]) => `<div><span class="font-medium">${k}:</span> <span class="text-gray-700">${v}</span></div>`).join('')}
+                    <div class="text-xs text-gray-500 mt-1">Modelled from lidar and drawn on the map (dashed line, blue dots, ⛺). It can't see bog, timber or deadfall.</div>
                 </div>`;
         }
         // Focus-lake icon in the mini-map: a teardrop pin in the status color
@@ -3868,6 +3973,7 @@
                         </div>
                     </div>
                     ${shoreAccessHtml(lake)}
+                    ${terrainHtml(lake)}
                 </div>
 
                 <!-- My Record: the user-owned fields, editable in-app. Saves are

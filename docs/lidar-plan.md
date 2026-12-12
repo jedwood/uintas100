@@ -304,3 +304,13 @@ field trip.
     prototype's coloured lake outlines, as tiles. Every flat water body in the DEM (not only lettered lakes) gets a
     ~7 m ring in the shore-access bar's colours, each shoreline pixel scored by `shore.shore_profile`. Tiles exist
     only where there is shoreline, so the set is small.
+- **2026-12-11, terrain features** (Jed picked these from a brainstorm): `scripts/lidar/terrain.py --all` →
+  `data/lidar_terrain.json` (per lake: outlet, up to 5 inlets, up to 3 flat spots, least-time route from the
+  nearest OSM trail/road with its line); `--ponds` → `data/lidar_ponds.json` (flat water with no lake pin, above
+  8,500 ft). Both ride in `lakes_data.json` (`lake.terrain`, top-level `ponds`) and `lake_search` (`offtrail_*`,
+  `n_inlets`, `inlet_acres_max`, `outlet_side`, `flat_spots`). App: overlays "Inlets · camps · routes" (on by
+  default, z13+) and "Unlettered ponds" (off by default, z12+), a terrain block in the lake modal, and "Where
+  next" / "Progress" rows in the mission menu. The "where next" score lives in `lakes.rank_next` and
+  `export_web_data.py` now imports `lakes.py` for it. Every number here is a first-guess model: the inlet
+  threshold (5 acres), the flat-ground test, the walking-speed model and the score weights all want Jed's
+  eye against lakes he knows.

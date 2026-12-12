@@ -25,7 +25,7 @@ Read-only. It never writes to uinta_lakes.db (single-writer model).
 import argparse
 import csv
 import datetime
-import json
+import json, math
 import os
 import re
 import sqlite3
@@ -40,9 +40,10 @@ COLLECTIONS = os.path.join(REPO, "data", "collections.json")
 JOURNAL = os.path.join(REPO, "data", "journal.json")
 TRAIL_DIST = os.path.join(CACHE_DIR, "lake_trail_distance.json")
 SHORE = os.path.join(REPO, "data", "lidar_shore.json")  # scripts/lidar/shore.py --all
+TERRAIN = os.path.join(REPO, "data", "lidar_terrain.json")  # scripts/lidar/terrain.py --all
 APP = "https://jedwood.github.io/uintas100/#"
 
-SOURCES = [DB, HIKE_INDEX, COLLECTIONS, JOURNAL, TRAIL_DIST, SHORE, os.path.abspath(__file__)]
+SOURCES = [DB, HIKE_INDEX, COLLECTIONS, JOURNAL, TRAIL_DIST, SHORE, TERRAIN, os.path.abspath(__file__)]
 M_PER_MI = 1609.344
 
 
@@ -173,6 +174,7 @@ def build(verbose=True):
 
     # ---- lidar shore access (docs/lidar-plan.md) ------------------------
     shore = json.load(open(SHORE)) if os.path.exists(SHORE) else {}
+    terrain = json.load(open(TERRAIN)) if os.path.exists(TERRAIN) else {}
 
     # ---- curated collections ------------------------------------------
     colls = {}
@@ -318,6 +320,17 @@ def build(verbose=True):
             "lidar_elev_ft": shore.get(ln, {}).get("elev_ft"),
             "lidar_res_m": shore.get(ln, {}).get("res_m"),
             "lidar_check": shore.get(ln, {}).get("check"),
+
+            # lidar terrain (scripts/lidar/terrain.py): modelled walk from the nearest OSM trail/road, drainage, flat ground
+            "offtrail_min": terrain.get(ln, {}).get("route", {}).get("min"),
+            "offtrail_m": terrain.get(ln, {}).get("route", {}).get("m"),
+            "offtrail_gain_ft": terrain.get(ln, {}).get("route", {}).get("gain_ft"),
+            "offtrail_max_slope": terrain.get(ln, {}).get("route", {}).get("max_slope"),
+            "offtrail_from": terrain.get(ln, {}).get("route", {}).get("from"),
+            "n_inlets": len(terrain[ln]["inlets"]) if ln in terrain else None,
+            "inlet_acres_max": max((i[3] for i in terrain.get(ln, {}).get("inlets", [])), default=None),
+            "outlet_side": (terrain.get(ln, {}).get("outlet") or [None] * 3)[2],
+            "flat_spots": len(terrain[ln]["flats"]) if ln in terrain else None,
         })
 
         listed = {s_: False for s_ in cur} | {s_: True for s_ in hist}
@@ -339,6 +352,7 @@ def build(verbose=True):
                 "stocked_years": csvj(yrs),
             })
     src.close()
+    rank_next(rows)
 
     tmp = CACHE + ".tmp"
     if os.path.exists(tmp):
@@ -366,6 +380,37 @@ def build(verbose=True):
                                "run scripts/fetch_osm_routes.py then scripts/lake_trail_distance.py)"
         print(f"built {CACHE}: {len(rows)} lakes, {len(sp_rows)} lake-species rows{note}",
               file=sys.stderr)
+
+
+def rank_next(rows):
+    """"Where next" score (0-100) for every fishable lake Jed hasn't fished, with the reasons. Adds next_score, next_why.
+
+    Fish worth catching (40) + solitude (25) + a shore you can fish (15) + more new lakes close by (20).
+    Effort isn't scored: the app shows it and Jed decides. The weights are a first guess.
+    """
+    cand = [r for r in rows if r["fishable"] and not r["status"] and r["species_current"]]
+    for r in rows: r["next_score"] = r["next_why"] = None
+    for r in cand:
+        why, ys, yr = [], r["years_since_stocked"], r["last_stocked_year"]
+        if ys is None: fish = 28; why.append("self-sustaining, never stocked")
+        elif ys <= 1: fish = 12; why.append(f"stocked {yr}, fish still small")
+        elif ys == 2: fish = 28; why.append(f"stocked {yr}")
+        elif ys <= 5: fish = 40; why.append(f"stocked {yr}: prime size")
+        elif ys <= 8: fish = 22; why.append(f"last stocked {yr}")
+        else: fish = 10; why.append(f"last stocked {yr}")
+        if fish < 25 and (ys or 0) > 5 and "Brookies" in r["species_current"]: fish = 25; why.append("brookies reproduce")
+        quiet = {"Very low": 25, "Low": 25, "Moderate": 14, "Moderate high": 8, "High": 4}.get(r["fishing_pressure"], 14)
+        if quiet == 25: why.append("low pressure")
+        walk = r["shore_walkable_pct"]
+        if walk is not None and walk >= 80: why.append(f"{round(walk)}% walkable shore")
+        if walk is not None and walk <= 40: why.append("steep shore")
+        near = 0
+        if r["lat"]:
+            near = sum(1 for o in cand if o is not r and o["lat"] and
+                       math.hypot((o["lat"] - r["lat"]) * 111132, (o["lng"] - r["lng"]) * 84300) < 2500)
+            if near: why.append(f"{near} more untried within 1.5 mi")
+        r["next_score"] = round(fish + quiet + (8 if walk is None else walk * .15) + min(near, 4) * 5)
+        r["next_why"] = " · ".join(why)
 
 
 def connect():

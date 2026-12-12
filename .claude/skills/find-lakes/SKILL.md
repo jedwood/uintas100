@@ -104,6 +104,20 @@ trip_count > 0`. A trip's full text is in the journal file, not the cache.
   `'no_water'` means no lake was found at the pin. `lidar_acres` and
   `lidar_elev_ft` are the measured outline and surface; `lidar_res_m` is the
   survey resolution (0.5 or 1). NULL = not scored (5 lakes have no lidar).
+- **The `offtrail_*`, inlet/outlet and `flat_spots` columns are lidar models, not observations**
+  (`scripts/lidar/terrain.py`). `offtrail_min` / `offtrail_m` / `offtrail_gain_ft` /
+  `offtrail_max_slope` describe the least-time walk from the nearest OSM trail or road
+  (`offtrail_from`) to the shore: Tobler's hiking function at 60%, slowed by ground
+  roughness, with water and ground over 45° excluded. It inherits OSM's gaps and knows
+  nothing about deadfall or bog; `offtrail_m` under 100 means a mapped way reaches the
+  lake. `n_inlets` counts shore points that at least 5 acres drain through
+  (`inlet_acres_max` is the biggest, a lower bound because catchments stop 1 km out);
+  `outlet_side` is a compass point. `flat_spots` (0–3) counts flat ground at least
+  200 ft from water within a quarter mile.
+- **`next_score` (0–100) and `next_why` rank unfished fishable lakes** (`rank_next` in
+  `scripts/lakes.py`; the app's "Where next"): fish at prime size (40), low pressure (25),
+  walkable shore (15), other unfished lakes within 1.5 mi (20). NULL for lakes Jed has
+  fished or that hold no fish. The weights are a first guess; effort is not scored.
 - **Only 284 lakes appear in the Falcon guide**, so `min_hike_mi IS NULL`
   means "the book doesn't cover it", not "no trail".
 - 738 of 746 lakes have coordinates; the 8 without are all fishless.
